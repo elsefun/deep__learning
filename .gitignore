@@ -115,3 +115,15 @@ mall_ai_agent/
 
 # --- ★ 按用户要求不公开的文件 ---
 Ocean_chat/engines/Ocean_RAG_online.py
+
+# --- 本地保留、不进本仓库（本仓库只公开两个项目） ---
+Facedemo/
+mlp_cnn_rnn/
+yueqian_yolo/
+全栈学习/
+架构学习/
+实践课资料/
+RAG_agent/
+git-cheatsheet.md
+NLP/*
+!NLP/lianshuo/
