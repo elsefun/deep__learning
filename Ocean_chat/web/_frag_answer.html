@@ -1,0 +1,24 @@
+{# ============================================================================
+   回答段 —— 两条路**共用这一份**：
+     · index.html 用 {% include %} 整页渲染（老路 / 没 JS 的兜底）；
+     · main_web.chat_stream_endpoint 用 _frag() 渲染成 HTML 字符串发给浏览器（流式）。
+   分成两个文件就必然漂移（改一处漏一处），所以只有一份。
+
+   ★ 2026-09-19 改成聊天布局后，这里**只剩回答**：
+     用户那句提问挪去了"右边那个气泡"（流式由 JS 的 openTurn 建、整页由 index.html 渲染），
+     不再是这张卡的一部分。中间那些过程（思考/工具/资料）是**同一个气泡里的兄弟段**，
+     它们和本段一起被 .bubble 的 flex order 排成 思考→工具→资料→回答。
+
+   ★ .liveAnswerText 这个 class 是**契约**：流式那条路先发这一段（answer 传空串），
+     再由前端把 delta 逐段填进那个 <p> 里。改类名就得同步改 index.html 的 JS。
+     ⚠️ 2026-09-19 从 id 改成 **class**：聊天布局会**累积多轮**，id 一重复，
+        `getElementById` 就只会拿到**最早那一轮**的元素（往一个已经结束的轮里写，静默出错）。
+        类名不会有这个问题，而且 JS 是 `currentTurn.answerSlot.querySelector(...)`
+        限定在**本轮**里找的。改回 id 之前先想清楚这件事。
+   ============================================================================ #}
+{% if question %}
+<div class="sec qa-block">
+    <div class="answer-title">🤖 模型回答</div>
+    <p class="liveAnswerText">{{ answer }}</p>
+</div>
+{% endif %}

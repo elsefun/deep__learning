@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌊 海洋知识库 RAG 演示</title>
+<style>
+/* ================= 全局重置 ================= */
+* { margin:0; padding:0; box-sizing:border-box; }
+
+html, body { height:100%; }
+
+/* 深海底色：上暗下亮，像从水底往上看波光 */
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    min-height:100vh;
+    /* ★ 2026-09-19 聊天布局：整页不再滚动 —— 滚动交给 .main 那个内部容器。
+       所以这里是 overflow:hidden 而不是 overflow-x:hidden：真让文档滚起来的话，
+       底下那条固定的输入框会被"带着走"（position:fixed 在滚动时反而更稳，
+       但内容区高度会跟着文档长，波浪就永远露不出来了）。 */
+    overflow:hidden;
+    color:#111;
+    /* 水下光线纵向：顶部几乎被阳光打穿(过曝的浅水)，快速过渡到近黑的深水 */
+    background:
+        radial-gradient(1300px 700px at 50% -14%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.18) 42%, rgba(255,255,255,0) 68%),  /* 刺眼水面高光 */
+        radial-gradient(1500px 950px at 14% 124%, rgba(2,18,38,0.55), transparent 70%),                                             /* 底部压沉 */
+        linear-gradient(180deg,
+            #cfeaf2 0%,     /* 极亮浅水(近白) */
+            #93c9de 10%,
+            #62a7c6 22%,
+            #3a82a8 36%,
+            #215e85 52%,
+            #123d60 70%,
+            #082541 86%,
+            #041629 100%);  /* 深水近黑 */
+    background-attachment: fixed;
+}
+
+/* 极淡的胶片噪点：盖在海洋画布上、文字之下，让大面积平涂水色不再"塑料"(消除flat感)。
+   用 SVG feTurbulence 生成的灰度噪点当背景图，静置即可，几乎零开销 */
+#grain {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: .05;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    background-size: 180px 180px;
+}
+
+/* ================= 动态海洋画布（垫在最底层，垫整个视口） ================= */
+#sea {
+    position: fixed;      /* 不随滚动移动 → 页面内容像浮在海水里 */
+    inset: 0;
+    z-index: 0;
+    pointer-events: none; /* 让鼠标事件穿透，底下不挡点击 */
+    display:block;
+}
+
+/* ================= 文字层（盖在海洋之上） ================= */
+/* ★ 2026-09-19 聊天布局：整页 = 一列 flex，只有中间那段会滚。
+   头部和输入框都是 flex:none（永远在场），.main 是 flex:1 + overflow-y:auto。 */
+.content-layer {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;      /* 手机软键盘弹出时 100vh 不会缩、100dvh 会 —— 后者才不被遮 */
+    /* ★ 2026-10-09 兜底滚动：原来是 overflow:hidden。
+       为什么必须改：整列里头部/水珠舞台/输入卡/页脚全是 flex:none 抢不动，
+       只有 .main 能收缩 —— 窗口一矮，.main 先被压到 0，接着**多出来的部分
+       被直接裁掉**，而整页又是 hidden，所以连滚动条都没有（发送键就这么看不见了）。
+       改成 auto：装得下时**和原来一模一样**（没有溢出就没有滚动条，输入框照旧钉在底），
+       装不下时才让整列滚起来，至少够得着。
+       ★ 为什么不是 background-attachment 那套老问题：水面波浪是 position:fixed 的
+         #sea，它挂在视口上、不在这条滚动链里，滚的时候不会跟着动。 */
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* ---------- Hero 区：粒子图标 + 标题（★ 两态） ----------
+   两态靠 body 上的 .welcome 类切换，**不用 display:none 藏粒子画布**：
+     · body.welcome（一进页面 / 还没提问）= 大图居中，就是原来那个欢迎页；
+     · 去掉 .welcome（第一次提问后 / 整页提交的结果页）= 缩成顶部一行。
+   ⛔ #logo 的宽度**任何一态都不能是 0**：sizeLogo() 在 rect.width<10 时静默 return，
+      而那时 L 若还是 0，makeParts() 会把每个粒子乘 0 全塌在原点，之后
+      k = L/old 里 old = 0 || width → k=1 不重算 → **永久坏掉，只能刷新**。
+      所以收起态是 64px 而不是 display:none。 */
+.hero {
+    flex: none;
+    text-align:center;
+    display:flex;
+    flex-direction:row;              /* 收起态：一行 */
+    align-items:center;
+    justify-content:center;
+    gap:12px;
+    padding: 12px 18px 10px;
+    transition: padding .3s ease;
+}
+
+.emblem {
+    /* 收起态：一个小小的图标（不是 0，见上面的警告） */
+    width: 64px;
+    aspect-ratio: 1 / 1;
+    position:relative;
+    flex:none;
+    transition: width .38s cubic-bezier(.34,1.2,.64,1);
+}
+body.welcome .hero { flex-direction:column; padding: clamp(14px, 6vh, 84px) 20px 6px; }
+/* 欢迎页的大图：随屏缩放，上限 340px。
+   ⛔ 必须带那个 34vh 项：整页是 flex 列，头部和底部
+      （水珠舞台 118px + 输入卡 + 页脚 ≈ 320px）都是 flex:none 抢不动的，
+      只剩 .main 能收缩。窗口一矮，.main 先被压到 0，接着**被裁掉的就是输入框** ——
+      输入框没了，这个页面就等于坏了。加上 34vh，大图在矮屏上会主动让位。
+   ★ 2026-10-09 补第 4 项：光有 34vh **不够**。34vh 只管得住图片，标题/副标题/
+     「新对话」按钮那 170px 是死的，一直不缩。实测 660px 高的屏上欢迎页仍然装不下
+     （大图 224 + 固定 173 + 底部 320 = 717 > 660），最下面的发送键被裁掉了。
+     第 4 项是**倒着算**的：屏幕高度减去"除大图以外所有必须占的位置"，
+     剩下的全给大图。70px 是地板，防止算成负数。
+     ★ 高屏上这一项不生效（1080 高的屏算出 510，被 340 那个上限吃掉），
+       所以改动只在矮屏看得见 —— 不会动到你现在看到的样子。 */
+body.welcome .emblem { width: min(42vmin, 34vh, 340px, max(70px, calc(100vh - 570px))); }
+#logo {
+    width:100%;
+    height:100%;
+    display:block;
+    margin:0 auto;
+    /* 粒子是浅色的，背景浅水区会把它洗淡 → 图标背后垫一口渐隐的"深水暗池"，让粒子浮得起来 */
+    border-radius:50%;
+    background: radial-gradient(closest-side, rgba(4,18,32,0.55) 0%, rgba(4,18,32,0.26) 44%, rgba(4,18,32,0) 74%);
+}
+.hint {
+    color: rgba(222,244,255,0.9);
+    font-size: 13px;
+    margin-top: 4px;
+    letter-spacing:.5px;
+    text-shadow: 0 1px 6px rgba(2,24,44,.7);
+}
+
+/* 提示语和副标题**只在欢迎页有意义**（"鼠标移入上图"指的正是那个大粒子图），
+   收起态一行放不下 → 藏起来。⚠️ 用 display 切换的话，下面那条 hover:none 的
+   媒体查询会被 body.welcome 那条更高优先级的规则压掉（触屏上又把提示显示出来），
+   所以那条媒体查询的**选择器要跟着升到同优先级**（同优先级+写在后面 = 它赢）。 */
+.hero .hint, .hero .tagline { display:none; }
+body.welcome .hero .hint    { display:block; }
+body.welcome .hero .tagline { display:block; }
+
+/* 触屏没鼠标 → 隐藏"移上去"提示（★ 选择器与 body.welcome 那条同优先级，写在后面才赢） */
+@media (hover:none) { body.welcome .hero .hint { display:none; } }
+
+.hero h1 {
+    color:#eaf7ff;
+    font-size: clamp(17px, 3vw, 23px);     /* 收起态：一行里的标题字号 */
+    font-weight:700;
+    margin-top:0;
+    text-shadow: 0 1px 2px rgba(3,20,38,.55), 0 3px 10px rgba(3,25,48,.5), 0 8px 26px rgba(0,90,160,.4);
+    letter-spacing:1px;
+    transition: font-size .3s ease;
+}
+body.welcome .hero h1 { font-size: clamp(22px, 4.6vw, 40px); margin-top:18px; }
+
+.hero .tagline {
+    color: rgba(210,238,255,0.95);
+    font-size: clamp(12px, 2vw, 15px);
+    margin-top:8px;
+    letter-spacing:2px;
+    text-shadow:0 1px 3px rgba(2,26,48,.6), 0 0 12px rgba(4,40,70,.45);
+}
+
+/* 「新对话」按钮（E1-b 加的）—— 放在 hero 里，不放进输入区那一排：
+   输入区是 flex 布局，往里加元素要重排一圈；hero 是自适应高度，插一行不动别人。
+   ⚠️ 它是个普通 `<form method="post">`，**没有 JS 也能用** ——
+      "新对话"是兜底功能，不该跟 JS 同生共死。 */
+.newchat-form { margin-top: 14px; }
+body.welcome .newchat-form { margin-top: 22px; }
+.newchat-btn {
+    font: inherit; font-size: 13px;
+    color: rgba(210,238,255,0.95);
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(160,215,255,0.35);
+    border-radius: 999px;
+    padding: 6px 16px;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    transition: background .2s ease, border-color .2s ease;
+}
+.newchat-btn:hover { background: rgba(255,255,255,0.16); border-color: rgba(160,215,255,0.6); }
+
+/* ---------- 主体内容：★ 聊天区（唯一会滚的地方） ---------- */
+.main {
+    flex: 1 1 auto;
+    min-height: 0;               /* ★ 不写这条，flex 子项不肯收缩，overflow 就不生效 */
+    overflow-y: auto;
+    overflow-x: hidden;
+    max-width: 880px;
+    width:100%;
+    margin: 0 auto;
+    padding: 14px 18px 6px;
+}
+
+/* 磨砂玻璃：半透白 + 背层模糊，像一块浮在深水上的磨砂冰面。
+   ★ 两个用户共用这一份定义：
+     · .card —— 输入卡（.chat-card）和**没 JS 兜底**那条路；
+     · .bubble —— 聊天里的助手气泡（用户气泡有自己的蓝色皮肤，见下面 .msg.user）。 */
+.card, .bubble {
+    background: linear-gradient(165deg, rgba(255,255,255,.42) 0%, rgba(222,245,253,.30) 55%, rgba(196,232,250,.24) 100%);
+    border: 1px solid rgba(255,255,255,.40);
+    border-radius: 18px;
+    padding: 22px 24px;
+    margin-bottom: 16px;
+    color: #0c3050;                       /* 玻璃上的文字统一用深海军蓝 */
+    box-shadow: 0 16px 44px rgba(3,24,48,.40), inset 0 1px 0 rgba(255,255,255,.6);
+    backdrop-filter: blur(16px) saturate(1.15);
+}
+
+/* ================= ★ 2026-09-19 聊天布局（微信式） =================
+   一轮对话 = 一个 .turn：
+     .msg.user   用户提问，靠右，蓝色气泡（自己一句，宽度跟着文字走）
+     .msg.bot    模型回答，靠左，玻璃气泡（**整轮的"过程 + 回答"全在这一个框里**）
+   为什么要 .bubble 这层：玻璃背景只能有一层。四段过程（思考/工具/资料/回答）
+   各自是一个 .sec，只负责内部排版和分隔线 —— 拼起来才是"一个框"，不是四张卡。
+   （这就是"不要分框"的实现方式：**不加容器，改的是那四段自己的 class**。） */
+
+/* 一轮的骨架。margin-bottom 是"轮与轮之间"的间距，比气泡之间的 8px 大 */
+.turn { margin-bottom: 20px; }
+.turn:last-child { margin-bottom: 4px; }
+
+.msg { display:flex; margin-bottom: 8px; }
+.msg.user { justify-content: flex-end; }    /* 用户 → 右边 */
+.msg.bot  { justify-content: flex-start; }  /* 模型 → 左边 */
+
+/* 用户气泡：不用玻璃，用实心蓝（跟提交按钮同色系）—— 一眼分得清谁说的 */
+.msg.user .bubble {
+    max-width: 78%;
+    padding: 10px 16px;
+    /* ★ 必须归零：.card,.bubble 那份共用定义里有 margin-bottom:16px，
+       叠上 .msg 自己的 8px 会变成问题和回答之间空 24px，太长。间距统一交给 .msg 管。 */
+    margin-bottom: 0;
+    border-radius: 16px 4px 16px 16px;      /* 右上角切一刀 = 微信那种"从右边冒出来" */
+    background: linear-gradient(135deg, rgba(27,154,228,.94), rgba(13,92,166,.94));
+    color:#fff;
+    font-size: 15px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+    box-shadow: 0 8px 22px rgba(13,92,166,.34), inset 0 1px 0 rgba(255,255,255,.28);
+}
+
+/* 助手气泡：**占左边那一栏，不铺满整行**（padding 交给 .sec）。
+   ★ 2026-09-19 用户要求："模型的输出框不要占到用户输入的问题的框那边，最好不要重叠"。
+     原来这里是 flex:1 1 auto → 撑满整行，右边一直顶到 100%，跟上面那条用户提问
+     处在同一条竖带上，看起来像挤进了对方那一栏。现在留出右边 16% 的空档当"分栏沟"。
+   ⚠️ 用户提问是长的（比如一句话 30 个字）时，两个框在**水平投影上**仍然会有一段重叠 ——
+      这是数学上躲不掉的：助手框要放代码和资料正文，不可能窄到 22% 以下。
+      能保证的是"右边永远有一条明显的空档"，以及**短问题（绝大多数）完全不重叠**。
+      想改成"任何长度都绝不重叠"，得换成固定两栏网格（那样长问题会被挤得很窄）——
+      要改说一声，动的就是这两行。
+   ⚠️ min-width:0 别删：不给它，长 URL / 长代码会把 flex 子项撑破、冲出气泡外。 */
+.msg.bot .bubble {
+    flex: 1 1 auto;
+    max-width: 84%;                          /* ← 右边那条分栏沟就靠这个数，想宽想窄改这里 */
+    min-width: 0;
+    padding: 0;
+    margin-bottom: 0;
+    border-radius: 4px 16px 16px 16px;       /* 左上角切一刀，跟用户气泡镜像 */
+    overflow: hidden;                        /* 让第一段/最后一段跟着圆角裁 */
+}
+
+/* 气泡里的一段（四段 fragment 的根元素都是 .sec）。
+   ⚠️ 分隔线用 border-bottom 而不是 :last-child 去掉 —— 因为下面用了 flex order，
+      **:last-child 认的是 DOM 顺序、不是眼睛看到的顺序**（流式到达顺序是
+      回答→工具→资料，视觉顺序却是思考→工具→资料→回答），会去掉错的那一条。
+      回答永远是视觉上的最后一段，所以直接按类名排除它，这条规则跟顺序无关。 */
+.sec { padding: 14px 18px; border-bottom: 1px dashed rgba(11,58,92,.16); }
+.bubble > .qa-block { border-bottom: 0; }
+
+/* 视觉顺序 vs 到达顺序：流式那条件先发 answer_open（要最早把答案的落点建出来），
+   工具和资料是后到的。这里用 order 把四段排成 思考 → 工具 → 资料 → 回答。 */
+.bubble > .think-block  { order: 1; }
+.bubble > .route-block  { order: 2; }
+.bubble > .sources-sec  { order: 3; }
+.bubble > .qa-block     { order: 4; }
+/* 以后谁再往里加一段，**记得也给它一个 order** —— 不写 order 的默认是 0，
+   会跑到最前面去。 */
+
+/* 输入区：钉在整页最下面（.content-layer 是 flex 列，它 flex:none 就永远在场） */
+.composer { flex:none; width:100%; max-width:880px; margin:0 auto; padding: 0 18px 0; }
+.composer .chat-card { margin-bottom: 0; }   /* 下面还跟着 .footer 那行小字 */
+
+/* 输入卡片：和结果卡一样的水晶玻璃，但再透一层 → 输入框像"嵌在水面下的凹玻璃" */
+.chat-card {
+    background: linear-gradient(165deg, rgba(255,255,255,.30) 0%, rgba(224,246,255,.20) 55%, rgba(199,233,251,.16) 100%);
+    backdrop-filter: blur(22px) saturate(1.3);   /* 比结果卡稍糊，好把背后海浪柔掉，保证输入可读 */
+}
+.chat-card form {
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    gap:12px;
+}
+#qInput {
+    width:100%;
+    /* ★ 聊天布局：输入框钉在底部，所以矮一点、不许手拖
+       （原来 64~180px 是"页面顶部的输入卡"，那个高度在底部会吃掉半屏对话区） */
+    min-height:50px;
+    max-height:120px;
+    padding:12px 16px;
+    border-radius:14px;
+    border:1px solid rgba(255,255,255,.42);
+    font-size:15px;
+    line-height:1.6;
+    resize:none;
+    outline:none;
+    color:#07314f;                       /* 玻璃上的正文统一深海军蓝 */
+    caret-color:#0a7bd0;                 /* 光标亮蓝：像在水里写字 */
+    background:
+        radial-gradient(120% 90% at 15% 0%, rgba(255,255,255,.5), rgba(255,255,255,0) 60%),
+        linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,.10));
+    box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.65),      /* 顶内高光 = 玻璃切面那条亮边 */
+        inset 0 0 0 1px rgba(255,255,255,.10);
+    transition: box-shadow .2s ease, border-color .2s ease, background .2s ease;
+}
+#qInput::placeholder { color: rgba(7,49,79,.45); }
+#qInput:focus {
+    border-color: rgba(255,255,255,.72);
+    background:
+        radial-gradient(120% 90% at 15% 0%, rgba(255,255,255,.6), rgba(255,255,255,0) 60%),
+        linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.16));
+    box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.7),
+        0 0 0 4px rgba(150,215,255,.22),          /* 外圈一圈淡蓝水光 */
+        0 10px 28px rgba(3,24,48,.18);
+}
+
+.send-btn {
+    align-self:flex-end;
+    padding:10px 30px;
+    border:none;
+    border-radius:999px;
+    background:linear-gradient(135deg,#1b9ae4,#0d5ca6);
+    color:#fff;
+    font-size:15px;
+    font-weight:600;
+    cursor:pointer;
+    box-shadow:0 6px 18px rgba(13,92,166,.38), inset 0 1px 0 rgba(255,255,255,.35);  /* 顶部内高光：跟玻璃一个语言 */
+    transition: transform .18s ease, box-shadow .18s ease;
+}
+.send-btn:hover { transform:translateY(-2px); box-shadow:0 9px 24px rgba(13,92,166,.5), inset 0 1px 0 rgba(255,255,255,.4); }
+.send-btn:active { transform:translateY(0); }
+
+/* 表单最后一行：左边深度思考开关，右边提交按钮 */
+.form-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.form-foot .send-btn { align-self:center; }   /* 覆盖上面的 flex-end：这一行要竖直居中 */
+
+/* 深度思考开关：自绘小滑块（原生勾选框藏起来，但保留键盘可聚焦） */
+.think-toggle { display:inline-flex; align-items:center; gap:9px; cursor:pointer; user-select:none; }
+.think-toggle input { position:absolute; width:0; height:0; opacity:0; }
+.think-toggle .track {
+    width:42px; height:22px; border-radius:999px; position:relative; flex:none;
+    background:rgba(11,58,92,.22);                 /* 关：暗哑的玻璃槽 */
+    border:1px solid rgba(255,255,255,.45);
+    box-shadow:inset 0 1px 3px rgba(3,24,48,.22);
+    transition:background .22s ease, box-shadow .22s ease;
+}
+.think-toggle .knob {
+    position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
+    background:#fff; box-shadow:0 1px 4px rgba(3,24,48,.35);
+    transition:transform .22s cubic-bezier(.34,1.56,.64,1);   /* 回弹：像水珠被推过去 */
+}
+.think-toggle input:checked + .track {
+    background:linear-gradient(135deg,#1b9ae4,#0d5ca6);        /* 开：亮起来，跟提交按钮同色 */
+    box-shadow:inset 0 1px 2px rgba(3,24,48,.25), 0 0 12px rgba(27,154,228,.45);
+}
+.think-toggle input:checked + .track .knob { transform:translateX(20px); }
+.think-toggle input:focus-visible + .track { outline:2px solid rgba(27,154,228,.7); outline-offset:2px; }
+.think-label { font-size:13px; color:#0b3a5c; }
+
+/* 示例问题小按钮：玻璃变浅后改回"深海军蓝字 + 半透玻璃粒"才看得清 */
+.chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:2px; }
+.chip {
+    border:1px solid rgba(11,58,92,.30);
+    background:rgba(255,255,255,.32);
+    color:#0b3a5c;
+    font-size:12.5px;
+    padding:5px 12px;
+    border-radius:999px;
+    cursor:pointer;
+    backdrop-filter: blur(6px);
+    transition: background .18s ease, box-shadow .18s ease;
+}
+.chip:hover { background:rgba(255,255,255,.55); box-shadow:0 2px 8px rgba(11,58,92,.14); }
+
+/* 结果卡片通用（.sec 是聊天布局里那四段的根 class，跟 .card 同款内容样式） */
+.card h3, .sec h3 {
+    color:#083357;
+    font-size:16px;
+    margin-bottom:10px;
+}
+.qa-block p { font-size:15px; line-height:1.8; white-space:pre-wrap; word-break:break-word; }
+.question-title, .answer-title { font-weight:700; font-size:15px; color:#0a4d86; margin-bottom:6px; }
+.answer-title { margin-top:16px; }
+
+/* 召回片段 */
+.chunk {
+    border-left:4px solid #3aa0e6;
+    background:linear-gradient(180deg, rgba(255,255,255,.52), rgba(224,244,255,.30));
+    border-radius:0 12px 12px 0;
+    padding:10px 14px;
+    margin-top:10px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
+}
+.chunk-head { display:flex; gap:10px; flex-wrap:wrap; align-items:baseline; font-size:13px; margin-bottom:4px; }
+.score-tag { color:#0e5fa8; font-weight:700; }
+.source-tag { color:#5b7d99; }
+.merge-tag { color:#2f92dd; font-weight:700; }
+.chunk-text { font-size:14px; color:#1c3a54; line-height:1.7; white-space:pre-wrap; word-break:break-word; }
+
+.chunk summary { cursor:pointer; font-size:13.5px; color:#2f92dd; user-select:none; }
+
+/* 深度思考过程：比正文轻一档，左边一条竖线 —— 像页面边上的草稿纸 */
+/* （工具选择卡和它是同一种"过程卡"，所以样式并在一起写，省得两份以后改漏）
+   ⚠️ 2026-09-19：这里原来有一条 `.think-block, .route-block { padding:16px 22px }`，
+      聊天布局下**内边距归 .sec 统一管**（它俩现在都是 .sec 的一段），
+      留着会跟 .sec 的 padding 叠加成两圈内边距。已删。 */
+.think-block summary, .route-block summary {
+    cursor:pointer; font-weight:700; font-size:14px; color:#0a4d86;
+    list-style:none; user-select:none; outline:none;
+}
+.think-block summary::-webkit-details-marker,                                    /* 去原生三角， */
+.route-block summary::-webkit-details-marker { display:none; }                   /* 换成下面的箭头 */
+.think-block summary::after, .route-block summary::after { content:" ▾"; opacity:.55; }
+.think-block[open] summary::after, .route-block[open] summary::after { content:" ▴"; }
+
+/* 工具选择：把模型原样吐的 JSON 摊出来 —— 深色代码块，像玻璃下的一小块深水 */
+.route-json {
+    margin-top:10px; padding:12px 14px;
+    background:rgba(3,24,48,.32);
+    border:1px solid rgba(255,255,255,.22);
+    border-radius:10px;
+    color:#dff1ff;                                  /* 深底上换浅色字 */
+    font-family:Consolas, "Courier New", monospace;
+    font-size:13px; line-height:1.65;
+    white-space:pre-wrap; word-break:break-word;
+}
+.route-meta { margin-top:10px; font-size:13px; line-height:1.8; color:#2b5b80; }
+.route-meta code {
+    background:rgba(255,255,255,.45); padding:1px 6px; border-radius:5px;
+    color:#0a4d86; font-family:Consolas, "Courier New", monospace;
+}
+.route-warn { color:#a3541a; }   /* 兜底的提示用琥珀色：这是"替你兜住了"，不是报错，别用红 */
+.think-text {
+    margin-top:10px; font-size:14px; line-height:1.8; color:#12405f;
+    white-space:pre-wrap; word-break:break-word;
+    border-left:2px solid rgba(27,154,228,.45);
+    padding-left:12px;
+}
+
+/* hidden 属性靠的是浏览器默认样式里的 display:none，而任何写了 display 的作者样式
+   都会把它盖掉（.card 现在没写，将来谁加一句 display:flex 就会静默失效）。
+   这里补一条显式的，把这个坑钉死。 */
+.card[hidden] { display:none; }
+/* ★ 2026-09-19：聊天布局里 JS 也用 hidden 藏东西（气泡里那两段：思考段在没开深度
+   思考时要藏）。它们是 .sec 不是 .card，上面那条管不到 —— 一样钉一条。
+   （为什么老是要补这一条：.bubble 是 display:flex，将来谁给 .sec 写一句 display，
+     hidden 就静默失效了。） */
+.sec[hidden] { display:none; }
+
+/* 流式生成中，文字末尾跟一个闪动的方块，表示"还在往下写"。写完摘掉类，光标就没了。
+   两个类名一套样式：.think-live 是深度思考那段（历史遗留的名字），
+   .stream-live 是最终回答那段。效果一样，名字分开只是为了"读代码时知道是哪一段在写"。 */
+.think-live::after,
+.stream-live::after {
+    content:"▌"; margin-left:2px; color:#1b9ae4;
+    animation:thinkBlink 1s steps(2, start) infinite;
+}
+@keyframes thinkBlink { to { visibility:hidden; } }
+
+/* 页脚那行小字：从"页面末尾的一大块留白"缩成输入框下面一行
+   （原来 26/30 的内边距是为了在文档末尾把波浪让出来，现在整页不滚了，不需要了） */
+.footer {
+    color: rgba(190,226,255,0.55);
+    font-size:11px;
+    text-align:center;
+    padding:6px 10px 8px;
+    letter-spacing:1px;
+}
+
+/* ---------- 查询加载动画：输入框正上方的"水珠凝聚成水球" ----------
+   ★ 2026-09-19 聊天布局：它现在是 flex 列里的**一个固定条目**，
+     位置就在**滚动区和输入框之间 = 输入框正上方**（用户明确要求"小球放在输入框上面"）——
+     它不再是 .main 里的普通块（那样会被内容推着走、提交后被顶出屏幕），
+     而是和输入框一样钉住的兄弟节点：`.main`（可滚）→ `.water-stage`（118px）→ `.composer`。
+   ⛔ 高度必须**保持 118px**：startLoading() 里的 `cy = 66` 是照着
+      118 × 58%（.ball 的 top）算出来的，改高度水珠就会飞向和水球对不上的位置。
+   ⛔ 别用 hidden 藏它：display:none 时 clientWidth 读成 0 → 回退 600，
+      水珠的 px 绝对定位就全错了（而它们只在加载/改窗口大小时才重算）。
+      ——所以它"空闲时"也一直占着这 118px（几颗水珠在里面自己漂），不藏。 */
+.water-stage {
+    position: relative;
+    flex: none;
+    width: 100%;
+    max-width: 880px;
+    margin: 0 auto;
+    height: 118px;                     /* 舞台高度，水珠在这个范围里漂/聚 */
+    z-index: 2;
+    pointer-events: none;              /* 纯装饰，不挡下面按钮/文字点击 */
+}
+/* 一颗小水珠：半透、高光极小，靠"体积色 + 一点轮廓"在深水里存在，不发光球 */
+.drop {
+    position: absolute;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 33% 24%, rgba(240,253,255,.55) 0%, rgba(240,253,255,0) 22%),      /* 顶部极小点高光 */
+        radial-gradient(circle at 52% 62%, rgba(96,168,204,.20) 0%, rgba(70,128,168,.13) 50%, rgba(70,128,168,0) 76%);
+    box-shadow: 0 0 0 .5px rgba(214,240,255,.07);   /* 极淡轮廓，仅让它"在" */
+    will-change: transform, opacity;
+}
+/* 待机：水珠自己慢慢上下漂（节奏错开，别齐刷刷） */
+.water-stage.idle .drop { animation: dropFloat 4s ease-in-out infinite; }
+/* 加载中：停掉漂动，改为 JS 控制的"收拢飞行" */
+.water-stage.loading .drop {
+    animation: none;
+    transition: transform .9s cubic-bezier(.25,.7,.2,1), opacity .7s ease;
+}
+@keyframes dropFloat {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-6px); }
+}
+
+/* 凝聚后从中央浮起的"水球"：透明玻璃水泡。
+ * 大部分区域是透明的(透出背后水色)，靠三条东西让人认出它是球：
+ *  ① 玻璃亮边(border+外层辉光) ② 顶部一道弧形反光 ③ 球内若有若无的折射 */
+.ball {
+    position: absolute;
+    left: 50%;
+    top: 58%;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    z-index: 2;                        /* 盖在水珠之上 */
+    transform: translate(-50%, -50%) scale(0);   /* 默认缩到没有 */
+    opacity: 0;
+    transition: transform .6s cubic-bezier(.3, 1.2, .5, 1), opacity .45s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    overflow: hidden;
+    /* 主体透明：只留右下一点点水下反光 + 左上一点内反光，透明感的关键是"没有厚填充" */
+    background:
+        radial-gradient(110% 90% at 50% 135%, rgba(190,235,255,.16), transparent 58%),
+        radial-gradient(42% 30% at 64% 18%, rgba(255,255,255,.20), transparent 62%);
+    border: 1px solid rgba(255,255,255,.34);          /* 玻璃折射亮边 */
+    box-shadow:
+        0 0 0 7px rgba(150,220,255,.04),             /* 极淡外辉：让亮边从背景里"浮"出来 */
+        inset 0 0 16px rgba(150,225,255,.10),        /* 球内细微折射 */
+        0 16px 34px rgba(2,20,42,.42);               /* 一点投影：有"压在水里"的重量又不闷 */
+    backdrop-filter: blur(5px) saturate(1.1);         /* 透出背后的水色并轻度扭曲 = 水的透明质感 */
+}
+/* 顶部反射弧：玻璃水泡在亮光下会有一道横着的弧形反光 */
+.ball::before {
+    content: '';
+    position: absolute;
+    left: 5%;
+    top: 2%;
+    width: 90%;
+    height: 46%;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 58%);
+    filter: blur(6px);
+    opacity: .5;
+}
+/* 一道慢慢游走的细反光，给"活的透明球"一点动感(压得低，别抢) */
+.ball::after {
+    content: '';
+    position: absolute;
+    left: 12%;
+    top: 10%;
+    width: 34%;
+    height: 22%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,255,255,.85), rgba(255,255,255,0) 70%);
+    filter: blur(2px);
+    animation: ballGlint 4.2s ease-in-out infinite;
+}
+@keyframes ballGlint {
+    0%, 100% { transform: translateX(-10%); opacity: .15; }
+    50%      { transform: translateX(70%);  opacity: .45; }
+}
+.ball.show { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+.ball-text { color: #f4fcff; font-size: 13px; font-weight: 700; letter-spacing: 1px; text-shadow: 0 1px 3px rgba(2,36,74,.85); }
+.ball-sub  { color: rgba(230,246,255,.85); font-size: 9.5px; letter-spacing: 3px; }
+
+/* 提交后按钮禁用态 */
+.send-btn:disabled { opacity: .6; cursor: default; transform: none; }
+
+/* 电脑弱就少画点：尊重系统的"减弱动态"设置 */
+@media (prefers-reduced-motion: reduce) {
+    #sea { display:none; }
+}
+
+/* ============================================================
+   会话抽屉（ChatGPT 式左侧列表）—— 2026-10-12 加
+   ★ 为什么做成"浮层"而不是"常驻侧边栏"：常驻侧边栏得把 .hero / .main /
+     .water-stage / .composer / .footer 这几个兄弟重新包一层，再把 .content-layer
+     从 column 改成 row —— 动的正是那条刚修过的排版链（那之前刚好找不到发送键）。
+     浮层挂在**视口**上（position:fixed），跟那条 flex 列完全无关：
+     关着的时候对现有排版是**零影响**，这是选它的唯一理由。
+   ★ 为什么零 JS：用 checkbox + label 配 ~ 选择器（跟下面 #thinkSwitch 同一个套路）。
+     不碰末尾那个提交拦截器，也就不会把「没有 JS 也要能用」这条弄丢。
+   ⚠️ 层级：现有最大的是 .water-stage / .ball 的 2，所以这里从 20 起步就稳稳在上面。
+   ============================================================ */
+.sess-btn {
+    position: fixed; top: 14px; left: 14px; z-index: 20;
+    width: 40px; height: 40px; line-height: 40px; text-align: center;
+    font-size: 17px; color: rgba(230,246,255,.9); cursor: pointer;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(12,44,80,.34); backdrop-filter: blur(10px);
+    user-select: none; transition: background .18s, border-color .18s;
+}
+.sess-btn:hover { background: rgba(255,255,255,.16); border-color: rgba(160,215,255,.6); }
+
+/* 遮罩兼"点空白关闭"。它盖住整页，所以下面那一层不需要再加 pointer-events:none */
+.sess-scrim {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(3,20,40,.42); backdrop-filter: blur(2px);
+    opacity: 0; visibility: hidden; transition: opacity .22s, visibility .22s;
+    cursor: pointer;
+}
+.sess-drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 31;
+    width: min(78vw, 300px);
+    display: flex; flex-direction: column;
+    background: linear-gradient(165deg, rgba(9,38,72,.86), rgba(4,22,46,.90));
+    border-right: 1px solid rgba(140,200,255,.22);
+    box-shadow: 12px 0 40px rgba(2,16,34,.5);
+    backdrop-filter: blur(18px) saturate(1.15);
+    transform: translateX(-100%);
+    transition: transform .26s cubic-bezier(.4,0,.2,1);
+}
+#sessToggle:checked ~ .sess-scrim  { opacity: 1; visibility: visible; }
+#sessToggle:checked ~ .sess-drawer { transform: translateX(0); }
+
+/* ★ 下面这四条（头 / 列表 / 脚注 / 空态）是**两个抽屉共用**的纯排版规则，
+   所以选择器里带着 .prof-* —— 不是懒，是「两份实现必然漂移」：
+   各写一份的症状是"两个抽屉的标题左边距差 2px"，改一处忘了另一处才发现。
+   共用**只限纯排版**；带开关语义的类（.sess-scrim / .sess-drawer / #sessToggle）
+   一个都不共用 —— 那些必须各管各的，否则两个开关会同时开合同一个元素。 */
+.sess-head, .prof-head {
+    flex: none; padding: 16px 18px 10px;
+    color: rgba(226,244,255,.92); font-size: 13px; letter-spacing: 2px;
+    border-bottom: 1px solid rgba(140,200,255,.16);
+}
+/* 列表是抽屉里**唯一**会滚的地方 —— 会话攒多了不能把脚注顶出去 */
+.sess-list, .prof-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px; }
+
+/* 一条 = 一个 form（要 POST，所以外壳不能是 div）。form 默认有 margin，清掉 */
+.sess-item { margin: 0; }
+.sess-row {
+    display: block; width: 100%; text-align: left; cursor: pointer;
+    padding: 9px 11px; margin-bottom: 3px; font-family: inherit;
+    border: 1px solid transparent; border-radius: 11px;
+    background: transparent; color: rgba(222,240,255,.86);
+    transition: background .16s, border-color .16s;
+}
+.sess-row:hover { background: rgba(255,255,255,.10); }
+/* 当前那一段：左边一道亮条 + 浅底。不填满颜色，免得盖过标题本身 */
+.sess-row.on {
+    background: rgba(120,196,255,.16);
+    border-color: rgba(160,215,255,.45);
+    box-shadow: inset 3px 0 0 rgba(160,215,255,.9);
+}
+/* 标题最多两行 —— 服务端已经截到 24 字，这里是防窄窗口把它挤成四行 */
+.sess-title {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; font-size: 12.5px; line-height: 1.45;
+}
+.sess-when { display: block; margin-top: 3px; font-size: 10px;
+             letter-spacing: .5px; color: rgba(170,206,236,.6); }
+.sess-empty, .prof-empty { padding: 18px 12px; text-align: center; font-size: 12px;
+                           color: rgba(170,206,236,.55); }
+
+/* 脚注：当前 uid 的短码。★ uid 要是漂了（换 localhost / 换浏览器），
+   这个数字就变 —— 那是"我的记忆/历史怎么没了"最早的可见信号 */
+.sess-foot, .prof-foot {
+    flex: none; padding: 9px 18px 12px; font-size: 10px; letter-spacing: 1px;
+    color: rgba(150,190,225,.5); border-top: 1px solid rgba(140,200,255,.16);
+    font-family: ui-monospace, Consolas, monospace;
+}
+
+/* ============================================================
+   用户画像面板（F，2026-10-14）—— 右上角，从右边滑进来
+   ★ 为什么非要让用户看见它（路线图 F4）：画像**每一轮都注入**，
+     记错了会把**每一次**回答都带偏，而它自己不会报错 ——
+     唯一能发现的办法就是能看见它。跟 B-11「兜底必须自报家门」同一条道理：
+     **不要让一个持续生效的东西隐身。**
+   ★ 层级跟会话抽屉**同一档**（20/30/31）：它们天然互斥 —— 谁先开，谁的遮罩
+     就盖住另一个的按钮，点一下只会关掉当前这个，不需要 JS 去协调。
+   ★ 零 JS：跟会话抽屉同一套（checkbox + label + ~ 选择器），
+     不碰末尾那个拦截提交的脚本，「没有 JS 也要能用」这条不会丢。
+   ============================================================ */
+.prof-btn {
+    position: fixed; top: 14px; right: 14px; z-index: 20;
+    width: 40px; height: 40px; line-height: 40px; text-align: center;
+    font-size: 17px; color: rgba(230,246,255,.9); cursor: pointer;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(12,44,80,.34); backdrop-filter: blur(10px);
+    user-select: none; transition: background .18s, border-color .18s;
+}
+.prof-btn:hover { background: rgba(255,255,255,.16); border-color: rgba(160,215,255,.6); }
+
+/* 遮罩兼"点空白关闭"（同 .sess-scrim 的形状，但必须是**另一个类**：
+   #profToggle:checked ~ .prof-scrim 得选到自己的那一层） */
+.prof-scrim {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(3,20,40,.42); backdrop-filter: blur(2px);
+    opacity: 0; visibility: hidden; transition: opacity .22s, visibility .22s;
+    cursor: pointer;
+}
+.prof-drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 31;
+    width: min(88vw, 360px);
+    display: flex; flex-direction: column;
+    background: linear-gradient(195deg, rgba(9,38,72,.86), rgba(4,22,46,.90));
+    border-left: 1px solid rgba(140,200,255,.22);
+    box-shadow: -12px 0 40px rgba(2,16,34,.5);
+    backdrop-filter: blur(18px) saturate(1.15);
+    transform: translateX(100%);            /* ← 往右推出视口（会话抽屉是 -100%） */
+    transition: transform .26s cubic-bezier(.4,0,.2,1);
+}
+#profToggle:checked ~ .prof-scrim  { opacity: 1; visibility: visible; }
+#profToggle:checked ~ .prof-drawer { transform: translateX(0); }
+
+/* 一个槽位一组（「身份·角色」「关注领域」「硬约束」…），顺序由服务端给 ——
+   那是"从『你是谁』到『你纠正过什么』"的人话顺序，不让 CSS/模板自作主张。 */
+.prof-group { margin: 0 0 12px; }
+.prof-group-name {
+    padding: 4px 11px 5px; font-size: 11px; letter-spacing: 1.5px;
+    color: rgba(170,206,236,.72);
+}
+/* 一条 = 一个 form（删除要 POST，所以外壳不能是 div）。form 默认有 margin，清掉 */
+.prof-item { margin: 0; }
+.prof-row {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 7px 9px; margin-bottom: 3px;
+    border: 1px solid transparent; border-radius: 10px;
+    transition: background .16s, border-color .16s;
+}
+/* 生效那条（= 最新一条）加亮；历史条不加。
+   面板要能一眼看出"现在算数的是哪条"，否则"删了会变成什么"就得靠数数 */
+.prof-row.on {
+    background: rgba(120,196,255,.16);
+    border-color: rgba(160,215,255,.45);
+    box-shadow: inset 3px 0 0 rgba(160,215,255,.9);
+}
+.prof-val {
+    flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.5;
+    color: rgba(222,240,255,.9); word-break: break-word;
+}
+/* 历史条只淡一档，不灰掉 —— 它是"删掉上面那条后会变成什么"的答案，还得能读 */
+.prof-row:not(.on) .prof-val { color: rgba(196,220,242,.62); }
+.prof-when { display: block; margin-top: 2px; font-size: 10px;
+             letter-spacing: .5px; color: rgba(170,206,236,.55); }
+.prof-del {
+    flex: none; width: 22px; height: 22px; line-height: 20px; text-align: center;
+    font-family: inherit; font-size: 13px; cursor: pointer;
+    border-radius: 7px; border: 1px solid rgba(255,255,255,.18);
+    background: transparent; color: rgba(200,222,242,.5);
+    transition: background .16s, color .16s, border-color .16s;
+}
+.prof-del:hover { background: rgba(255,120,120,.22); color: #ffd7d7;
+                  border-color: rgba(255,140,140,.5); }
+/* 这句是面板的说明书：不能说清"删了会怎样"的面板，用户不敢点删除 */
+.prof-tip { flex: none; padding: 0 18px 9px; font-size: 10.5px; line-height: 1.6;
+            color: rgba(170,206,236,.5); }
+
+/* 窗口矮的时候按钮往里缩一点，别贴到 hero 上（正常桌面高度用不着这一条） */
+@media (max-height: 560px) {
+    .sess-btn { top: 8px; left: 8px; width: 34px; height: 34px; line-height: 34px; }
+    .prof-btn { top: 8px; right: 8px; width: 34px; height: 34px; line-height: 34px; }
+}
+</style>
+</head>
+{# ★ body.welcome = "欢迎页"态：粒子「海洋」是大图、标题居中、两行小字都在。
+     第一次提问时由 JS 摘掉这个类 → 大图缩成顶部一行（见 markAsked）。
+     ⚠️ 服务端渲染这条路**不能**带 welcome：
+        · {% if question %}（整页提交后）—— 那一页一进来就该是"已经问过了"的样子；
+        · ★ 2026-10-12 起还有 {% if turns %}：抽屉里点开一段**老会话**时，question 是空的，
+          但页面上有一整段历史要显示。只看 question 的话，会看到"大图下面挂着一堆旧问答"
+          —— 正好是这条注释原来警告的那个形状，只是换了个入口进来。
+          所以判据是「既没在问新的、也没有历史」才算欢迎页。 #}
+<body{% if not question and not turns %} class="welcome"{% endif %}>
+
+<!-- 动态海洋画布：波浪 + 光点全在这里画（纯 JS，无图片） -->
+<canvas id="sea"></canvas>
+
+<!-- 噪点质感层：盖住大面积平涂水色，让它不"塑料"（在文字下面，不影响可读性） -->
+<div id="grain" aria-hidden="true"></div>
+
+<!-- ============================================================
+     会话抽屉（2026-10-12）
+     ★ 为什么放在 .content-layer【外面】：它是 position:fixed 的浮层，
+       不参与里面那条 flex 列 —— 这样对现有排版是零影响。
+     ★ #sessToggle 是**开关本体**（隐形 checkbox），必须排在 .sess-scrim /
+       .sess-drawer / .content-layer **之前**，后面的 CSS 才能用 ~ 选到它们。
+     ★ 为什么零 JS：label + checkbox + ~ 就是开关。跟下面 #thinkSwitch 一样，
+       不碰末尾那个拦截提交的脚本。
+     ============================================================ -->
+<input type="checkbox" id="sessToggle" hidden>
+
+<!-- 点空白处关闭（顺带把下面那层盖住，所以不用给 .content-layer 加 pointer-events） -->
+<label for="sessToggle" class="sess-scrim" aria-hidden="true"></label>
+
+<!-- 唯一入口。固定在左上角，不占 flex 列的位置 -->
+<label for="sessToggle" class="sess-btn" title="历史对话">☰</label>
+
+<aside class="sess-drawer" aria-label="历史对话">
+    <div class="sess-head">对 话</div>
+    <div class="sess-list">
+        {# ★ 一条会话 = 一个 form。为什么用 form 而不是 onclick="fetch(...)"：
+             跟「新对话」同款，**没有 JS 也要能用** —— 切会话是个有副作用的服务端动作，
+             做成 GET 会被浏览器预取/缓存/回退重放，那就变成"莫名其妙换了会话"。 #}
+        {% for s in sessions %}
+        <form method="post" action="/session/select" class="sess-item">
+            <input type="hidden" name="sid" value="{{ s.sid }}">
+            <button type="submit" class="sess-row{% if s.current %} on{% endif %}"
+                    title="{{ s.title }}">
+                <span class="sess-title">{{ s.title }}</span>
+                <span class="sess-when">{{ s.when }}</span>
+            </button>
+        </form>
+        {% else %}
+        <p class="sess-empty">还没有对话</p>
+        {% endfor %}
+    </div>
+    <!-- 悬停能看到完整 uid；显示短码是为了"一眼看出它变没变" -->
+    <div class="sess-foot" title="{{ uid_full }}">uid {{ uid_short }}</div>
+</aside>
+
+<!-- ============================================================
+     用户画像面板（F，2026-10-14）—— 右上角，跟会话抽屉同一套零 JS 开关
+     ⚠️ DOM 顺序是硬约束：`~` 只认**后面**的兄弟，所以 #profToggle 必须排在
+        .prof-scrim / .prof-drawer 之前（同上面 #sessToggle 那条）。
+        ⛔ 别把这一块塞进会话抽屉中间 —— 那样 checkbox 就控制不到自己的遮罩了。
+     ★ 为什么放在 .content-layer【外面】：position:fixed 的浮层，
+       不参与里面那条 flex 列，对现有排版是零影响。
+     ============================================================ -->
+<input type="checkbox" id="profToggle" hidden>
+<label for="profToggle" class="prof-scrim" aria-hidden="true"></label>
+
+<!-- 唯一入口。固定在右上角（会话是左上角），不占 flex 列的位置 -->
+<label for="profToggle" class="prof-btn" title="我的画像">◍</label>
+
+<aside class="prof-drawer" aria-label="我的画像">
+    <div class="prof-head">我 的 画 像</div>
+    <div class="prof-list">
+        {% for g in profile_groups %}
+        <div class="prof-group">
+            <div class="prof-group-name">{{ g.label }}</div>
+            {# ★ 一条 = 一个 form。为什么不用 onclick="fetch(...)"：跟会话那条同款，
+                 删除是个**有副作用**的服务端动作，做成 GET 会被浏览器预取/缓存/回退重放，
+                 那就变成"画像莫名其妙少了一条"。
+               ★ 历史条也一起列出来（不只是生效那条）：用户得看见"上一条是什么"，
+                 才敢删掉现在这条 —— 删除按钮**就是**回滚按钮。 #}
+            {% for r in g.rows %}
+            <form method="post" action="/profile/delete" class="prof-item">
+                <input type="hidden" name="eid" value="{{ r.id }}">
+                <div class="prof-row{% if r.effective %} on{% endif %}"
+                     title="{{ r.source_turn or '' }}">
+                    <div class="prof-val">{{ r.value }}<span class="prof-when">{{ r.ts }}</span></div>
+                    <button type="submit" class="prof-del" title="删掉这条">×</button>
+                </div>
+            </form>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="prof-empty">还没有画像</p>
+        {% endfor %}
+    </div>
+    <div class="prof-tip">生效 = 最新一条；删掉它 = 回到上一条</div>
+    <!-- 同会话抽屉左下角那条：uid 漂了是最早的可见信号 -->
+    <div class="prof-foot" title="{{ uid_full }}">uid {{ uid_short }}</div>
+</aside>
+
+<div class="content-layer">
+
+    <!-- ============ Hero：粒子图标区（两态，见 CSS 的 .hero） ============
+         欢迎页 = 大图居中（body 上有 .welcome）；提问后 = 缩成一行。
+         ⛔ 这里**不能**用 hidden/display:none 藏 —— sizeLogo() 读到 0 宽会把粒子永久塌掉。 -->
+    <section class="hero">
+        <div class="emblem">
+            <canvas id="logo"></canvas>
+        </div>
+        <p class="hint">🖱️ 鼠标移入上图，粒子弹开；移开，粒子归位</p>
+        <h1>🌊 海洋知识库 RAG</h1>
+        <p class="tagline">向量召回 · 双路 RRF · Rerank 精排 · Qwen 2.5</p>
+
+        <!-- 「新对话」：服务端换一段 session_id（uid 不变），然后跳回首页 —— 页面就干净了。
+             为什么用 POST 而不是 GET：这是个**有副作用**的动作（服务端真的换会话），
+             GET 会被浏览器预取/缓存/回退重放，那就变成"莫名其妙开了新会话"。
+             为什么用一个普通表单、不用 fetch：没有 JS 也要能用。 -->
+        <form method="post" action="/session/new" class="newchat-form">
+            <button type="submit" class="newchat-btn"
+                    title="清空当前对话，另起一段。uid 不变，老对话仍在服务端留档">✨ 新对话</button>
+        </form>
+    </section>
+
+    <!-- ============ 聊天区：整页**唯一**会滚的地方 ============ -->
+    <main class="main" id="chatScroll">
+
+        <!-- ★ 2026-09-19：结果区。有**两条路**往这里放轮次，两边共用同一批 _frag_*.html：
+               · 老路（整页提交 / 没 JS 的兜底）：下面那段服务端一次渲染好，
+                 用户气泡和助手气泡都是 Jinja 写出来的；
+               · 新路（流式，见第七节）：服务端把每一段渲染成 HTML 字符串，JS 负责
+                 搭气泡壳（openTurn）再把段塞进去。
+             ⚠️ 这段注释里别写 Jinja 的块标签（if/endif 那种）：Jinja 不认识 HTML 注释，
+                连注释里的标签也会真的去配对 —— 上一版就是这么把模板弄坏的。
+             ⚠️ 两条路的**骨架必须长得一样**（.turn / .msg user / .msg bot / .bubble），
+                否则同一个页面里老轮和新轮一个样、一个不一样。第 15 节钉着这条。 -->
+        <div id="results">
+            {# ★ 2026-10-12：**当前这一段会话的历史**（服务端渲染）。
+                 在这之前，刷新页面 = 一片空白 —— 历史只活在服务端内存和模型眼里，
+                 页面上什么都看不到，只有当场那一轮（下面 {% if question %}）会画出来。
+                 抽屉里点一段老会话能"看见"它，靠的就是这个循环。
+
+               ⚠️ 骨架必须跟下面那条老路**一模一样**（.turn / .msg user / .msg bot / .bubble）——
+                  index.html 上面那段注释把这条写死了，第 15 节也钉着它。
+                  两条路画出来的气泡长得不一样，同一页里就会一半是这个样一半是那个样。
+
+               ⚠️ 已知取舍：历史轮**没有**「深度思考 / 工具 / 来源」那几张卡。
+                  那些是 turns.jsonl 的产物（每次检索的过程记录），**不在会话里** ——
+                  会话只存 role/content。要还原它们就得让页面去 join 日志表，
+                  而日志是**另一种生命周期**的东西（会话是数据，日志是留档，见 session.py 文件头）。
+                  现在刷新本来就什么都没有，所以这是净改善，不是回退。 #}
+            {% for t in turns %}
+            <div class="turn">
+                <div class="msg user"><div class="bubble">{{ t.q }}</div></div>
+                <div class="msg bot"><div class="bubble">{{ t.a }}</div></div>
+            </div>
+            {% endfor %}
+
+            {% if question %}
+            <!-- 老路：一轮 = 右边用户气泡 + 左边助手气泡（四段过程+回答全在同一个框里） -->
+            <div class="turn">
+                <div class="msg user"><div class="bubble">{{ question }}</div></div>
+                <div class="msg bot"><div class="bubble">
+                    {% if analysis %}
+                    <div class="sec think-block">
+                        <details open>
+                            <summary>🧠 深度思考过程（模型选工具之前，先自己分析了一遍）</summary>
+                            <p class="think-text">{{ analysis }}</p>
+                        </details>
+                    </div>
+                    {% endif %}
+
+                    {% include "_frag_route.html" %}
+                    {% include "_frag_sources.html" %}
+                    {% include "_frag_answer.html" %}
+                </div></div>
+            </div>
+            {% endif %}
+        </div>
+
+    </main>
+
+    <!-- 水珠舞台：平时散着几颗水珠漂；提交查询后 JS 让它们聚成水球显示加载中。
+         ★ 改成固定浮层了（见 CSS）：它原来在 .main 里当普通块，会把内容顶下去。
+         ⚠️ 高度必须还是 118px —— startLoading 里 cy=66 是照着它算的。 -->
+    <div class="water-stage idle" id="waterStage" aria-hidden="true">
+        <div class="ball" id="ball">
+            <div class="ball-text" id="ballText">正在加载</div>
+            <div class="ball-sub">· · ·</div>
+        </div>
+        <!-- 水珠由 JS 生成，追加到这里 -->
+    </div>
+
+    <!-- ============ 输入区：钉在整页最下面 ============ -->
+    <div class="composer">
+        <div class="card chat-card">
+            <form method="post" action="/chat" id="chatForm">
+                <!-- ⚠️ E1-b 删掉了两个隐藏字段：history_json（对话历史）和
+                     analysis（前端算好的深度思考分析）。它们现在都住在**服务端会话**里，
+                     按 cookie 里的 uid 取。客户端能控制的东西不再进提示词 ——
+                     少一个字段，也少一条能被塞东西的口子。
+                     下面这个 deep_think 留着：它是个**界面偏好**（用户想不想多花一次
+                     模型调用），不是数据，也不是安全边界。 -->
+                <!-- 隐藏字段：装深度思考开关的状态（"1"/"0"）。
+                     勾选框自己【不会】提交"未勾选"这个状态 —— 不勾时浏览器什么都不发，
+                     后端就分不清"关闭"和"没这个字段"了。所以由 JS 显式带一个值过来。 -->
+                <input type="hidden" name="deep_think" id="thinkInput" value="0">
+                <textarea name="question" id="qInput" placeholder="输入一个海洋问题，比如：温跃层一般出现在多深？"></textarea>
+                <div class="form-foot">
+                    <!-- checked = 首次访问的默认值（想默认关掉就把 checked 删了）；
+                         之后每次进来都由 JS 从 localStorage 恢复上次的选择 -->
+                    <label class="think-toggle" for="thinkSwitch"
+                           title="打开后先让模型分析问题，再决定用哪个工具（多一次模型调用）">
+                        <input type="checkbox" id="thinkSwitch" checked>
+                        <span class="track"><span class="knob"></span></span>
+                        <span class="think-label">深度思考</span>
+                    </label>
+                    <button type="submit" class="send-btn">开始查询 ✦</button>
+                </div>
+            </form>
+            <div class="chips">
+                <span class="chip" onclick="fill('海底热液喷口是怎么形成的？')">🌋 海底热液</span>
+                <span class="chip" onclick="fill('厄尔尼诺对海洋气候有什么影响？')">🌡️ 厄尔尼诺</span>
+                <span class="chip" onclick="fill('深海珊瑚为什么生长极慢？')">🪸 深海珊瑚</span>
+            </div>
+        </div>
+        <div class="footer">Ocean Knowledge Base · RAG Demo</div>
+    </div>
+</div>
+
+<script>
+/* =====================================================================
+ *  一、你能调的参数（都在这）
+ * ===================================================================== */
+var LOGO_SRC = "/static/logo.png";   // 你放的图标图（Ocean_chat/static/logo.png）
+var FALLBACK_TEXT = "海洋";           // 图缺失/加载失败时，粒子聚成这两个字
+var N_MAX = 1700;                     // 粒子数上限（越大形状越细、越吃GPU）
+var SPRING = 0.028;                   // 拉回"家"的弹簧力度（越大回得越快）
+var DAMP   = 0.80;                    // 每帧速度衰减（越小越像在水中，越粘滞）
+var PUSH   = 1.1;                     // 鼠标推开粒子的力度
+var R_REP  = 110;                     // 推开半径（px）：粒子离鼠标<这距离才被弹开
+var IDLE_AMP = 0.5;                   // 待机时每个粒子轻轻晃动的幅度（呼吸感）
+
+/* =====================================================================
+ *  二、动态海洋背景（波浪 + 光点）
+ * ===================================================================== */
+var sea = document.getElementById('sea');
+var sctx = sea.getContext('2d');
+var SW = 0, SH = 0, SDPR = 1;
+var BUBBLES = [];
+
+function sizeSea() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    SDPR = dpr;
+    SW = window.innerWidth; SH = window.innerHeight;
+    sea.width  = SW * dpr;
+    sea.height = SH * dpr;
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+sizeSea();
+window.addEventListener('resize', sizeSea);
+
+function initBubbles() {
+    var n = Math.round(Math.min(52, SW / 22));      // 光点数量随屏宽
+    BUBBLES = [];
+    for (var i = 0; i < n; i++) {
+        BUBBLES.push(makeBubble(true));
+    }
+}
+function makeBubble(anywhere) {
+    return {
+        x: Math.random() * SW,
+        y: anywhere ? Math.random() * SH : SH + 20,   // 从海底浮起
+        r: 0.5 + Math.random() * 1.7,
+        speed: 0.10 + Math.random() * 0.3,            // 上升速度（慢，才有"浮"感）
+        sway: 0.3 + Math.random() * 0.7,              // 左右飘的幅度
+        ph: Math.random() * Math.PI * 2,
+        a: 0.04 + Math.random() * 0.12                // 压得很低 → 像水中浮尘，不扎眼
+    };
+}
+window.addEventListener('resize', initBubbles);
+
+// 画一条"上表面是正弦曲线"的波浪色带（盖在屏幕底部）
+function drawWave(t, yBase, amp, waveLen, speed, phase, color) {
+    sctx.beginPath();
+    sctx.moveTo(-20, SH + 20);
+    for (var x = -20; x <= SW + 20; x += 7) {
+        // 两条不同波长的正弦叠加 → 更真实的不规则浪
+        var y = yBase
+              + Math.sin(x / waveLen + t * speed + phase) * amp
+              + Math.sin(x / waveLen * 2.6 + t * speed * 0.7 + phase * 2) * amp * 0.4;
+        sctx.lineTo(x, y);
+    }
+    sctx.lineTo(SW + 20, SH + 20);
+    sctx.closePath();
+    sctx.fillStyle = color;
+    sctx.fill();
+}
+
+function drawSea(t) {
+    sctx.clearRect(0, 0, SW, SH);
+
+    // 水面漏光：两束极淡的光柱从上方洒下、缓慢横移 → 体积光，摆脱"贴纸平涂"
+    for (var s = 0; s < 2; s++) {
+        var cx = (SW * (0.16 + 0.68 * s) + Math.sin(t * 0.06 + s * 2.4) * SW * 0.14) % SW;
+        var grd = sctx.createRadialGradient(cx, -30, 5, cx, SH * 0.72, SW * 0.40);
+        grd.addColorStop(0, 'rgba(190,235,255,0.11)');
+        grd.addColorStop(1, 'rgba(190,235,255,0)');
+        sctx.fillStyle = grd;
+        sctx.fillRect(0, 0, SW, SH);
+    }
+
+    // 光点（浮尘）从水底缓缓上升、左右轻摆
+    for (var i = 0; i < BUBBLES.length; i++) {
+        var b = BUBBLES[i];
+        b.y -= b.speed;
+        b.x += Math.sin(t * 0.5 + b.ph) * b.sway * 0.3;
+        if (b.y < -20) BUBBLES[i] = makeBubble(false); // 升到顶就回到水底重生
+        sctx.globalAlpha = b.a;
+        sctx.fillStyle = '#cfe9f6';
+        sctx.beginPath();
+        sctx.arc(b.x, b.y, b.r, 0, 6.2832);
+        sctx.fill();
+    }
+    sctx.globalAlpha = 1;
+
+    // 四层波浪：全在深处(暗区)，只作远处微光，别跟"上亮下暗"的光线打架
+    drawWave(t, SH - 70, 26, 420, 0.55, 0,    'rgba(70,150,195,0.035)');  // 最远雾
+    drawWave(t, SH - 44, 12, 300, 0.75, 1.6,  'rgba(95,180,220,0.04)');
+    drawWave(t, SH - 24, 15, 230, 0.95, 3.2,  'rgba(120,205,240,0.045)');
+    drawWave(t, SH - 12, 18, 170, 1.15, 5.1,  'rgba(160,225,250,0.05)');  // 最近，也最沉
+}
+
+/* =====================================================================
+ *  三、粒子图标：把一张图（或文字）"采样"成粒子的家
+ *  每个粒子有自己固定的"家"坐标。鼠标靠近→被弹开；鼠标离开→被弹簧拉回。
+ * ===================================================================== */
+var logo = document.getElementById('logo');
+var lctx = logo.getContext('2d');
+var L = 0, LDPR = 1;        // L=图标边长(CSSpx)，LDPR=像素密度
+var parts = [];             // 粒子数组：{x,y,hx,hy,vx,vy,r,tw}
+var mouse = { x:-9999, y:-9999, on:false };
+
+function sizeLogo() {
+    var rect = logo.getBoundingClientRect();
+    if (rect.width < 10) return;
+    var old = L || rect.width;
+    L = rect.width;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    LDPR = dpr;
+    logo.width  = L * dpr;
+    logo.height = L * dpr;
+    // 重新缩放每个粒子（家+当前位置一起按比例搬）
+    var k = L / old;
+    for (var i = 0; i < parts.length; i++) {
+        parts[i].x *= k; parts[i].y *= k;
+        parts[i].hx *= k; parts[i].hy *= k;
+    }
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// 把"0~1 归一化坐标"变成画布里的粒子（加一点随机偏移让它不呆板）
+function makeParts(points) {
+    var n = Math.min(points.length, N_MAX);
+    // 从采样点里随机取 n 个，保持形状密度均匀
+    var chosen = points.slice();
+    while (chosen.length > n) {
+        var idx = Math.floor(Math.random() * chosen.length);
+        chosen.splice(idx, 1);
+    }
+    parts = chosen.map(function(p) {
+        return {
+            x: p.u * L, y: p.v * L,
+            hx: p.u * L, hy: p.v * L,
+            vx: 0, vy: 0,
+            r: 0.7 + Math.random() * 0.8,
+            tw: Math.random() * Math.PI * 2      // 每个粒子闪烁的相位
+        };
+    });
+}
+
+/* ---- 工具：判断一个像素是不是"图形本身"（区别于背景/透明） ---- */
+function isMaskPixel(px, bg) {
+    // px = [r,g,b,a]
+    if (bg === null) return px[3] > 70;                    // 没有可减的背景(透明底) → 只认"不透明"
+    if (px[3] < 70) return false;                          // 先排除透明
+    var d = (Math.abs(px[0]-bg[0]) + Math.abs(px[1]-bg[1]) + Math.abs(px[2]-bg[2])) / 3;
+    return d > 58;                                         // 排除和四角背景几乎一样的像素(抠白底/黑底)
+}
+function cornersBg(d, S) {
+    // 取四角正中心像素的平均色当"背景色"。
+    // 注意：图是 contain 居中的，透明底时四角常是透明(alpha=0) → 只有透明像素 → 返回 null(表示不抠背景)。
+    var rs=0,gs=0,bs=0,c=0;
+    var corners = [[4,4],[S-5,4],[4,S-5],[S-5,S-5]];
+    for (var q=0; q<4; q++) {
+        var o = (corners[q][1]*S + corners[q][0]) * 4;
+        if (d[o+3] > 70) { rs+=d[o]; gs+=d[o+1]; bs+=d[o+2]; c++; }
+    }
+    return c > 0 ? [rs/c, gs/c, bs/c] : null;
+}
+function pointsFromData(d, S) {
+    var bg = cornersBg(d, S), pts = [];
+    for (var y=0; y<S; y+=1) for (var x=0; x<S; x+=1) {
+        var o=(y*S+x)*4;
+        if (isMaskPixel([d[o],d[o+1],d[o+2],d[o+3]], bg)) pts.push({u:(x+0.5)/S, v:(y+0.5)/S});
+    }
+    return pts;
+}
+
+/* ---- 图 → 采样点：把 logo.png 等比塞进方形临时画布，读取像素 ---- */
+function sampleImage(img) {
+    var S = 240;
+    var c = document.createElement('canvas'); c.width = S; c.height = S;
+    var x = c.getContext('2d');
+    // contain：图按比例缩放，居中，周围留透明
+    var k = Math.min(S / img.width, S / img.height);
+    var w = img.width * k, h = img.height * k;
+    x.drawImage(img, (S-w)/2, (S-h)/2, w, h);
+    var d = x.getImageData(0, 0, S, S).data;
+    var pts = pointsFromData(d, S);
+    return pts.length > 40 ? pts : null;   // 没采到多少点→当失败，走文字兜底
+}
+
+/* ---- 文字 → 采样点：把"海洋"画成黑字再当掩码（没有图时兜底） ---- */
+function sampleText(text) {
+    var S = 300;
+    var c = document.createElement('canvas'); c.width = S; c.height = S;
+    var x = c.getContext('2d');
+    x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    // 字号从大到小试，直到能放下
+    var fs = 250;
+    do {
+        x.font = 'bold ' + fs + 'px "Microsoft YaHei", system-ui, sans-serif';
+        fs -= 6;
+    } while (x.measureText(text).width > S * 0.92 && fs > 40);
+    x.fillText(text, S/2, S/2 + S*0.03);
+    var d = x.getImageData(0, 0, S, S).data;
+    // 文字是黑的、底透明 → 只要"不是全透明"就是字
+    var pts = [];
+    for (var y=0; y<S; y+=2) for (var xx=0; xx<S; xx+=2) {
+        var o=(y*S+xx)*4;
+        if (d[o+3] > 80) pts.push({u:(xx+0.5)/S, v:(y+0.5)/S});
+    }
+    return pts;
+}
+
+function buildLogo() {
+    var img = new Image();
+    img.onload = function() {
+        var pts = null;
+        try { pts = sampleImage(img); } catch (e) { pts = null; }
+        if (!pts) pts = sampleText(FALLBACK_TEXT);   // 图可用性差 → 文字兜底
+        makeParts(pts);
+        sizeLogo();
+    };
+    img.onerror = function() {
+        console.warn('logo 图片加载失败(' + LOGO_SRC + ')，已自动改用文字「' + FALLBACK_TEXT + '」当粒子形状');
+        makeParts(sampleText(FALLBACK_TEXT));
+        sizeLogo();
+    };
+    img.src = LOGO_SRC;
+}
+
+/* =====================================================================
+ *  四、主循环：一帧画海洋 + 一帧更新并画粒子
+ * ===================================================================== */
+var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function stepAndDrawParticles(t) {
+    lctx.clearRect(0, 0, L, L);
+    var R = R_REP * (L / 300);   // 推开半径随图标大小缩放
+    var i, p, dx, dy;
+
+    // 1) 物理更新：被鼠标推开 + 被弹簧拉回家
+    for (i = 0; i < parts.length; i++) {
+        p = parts[i];
+        // 家的目标位置（叠加一点"呼吸"晃动）
+        var tx = p.hx + Math.sin(t * 1.6 + p.tw) * IDLE_AMP;
+        var ty = p.hy + Math.cos(t * 1.3 + p.tw * 1.3) * IDLE_AMP;
+
+        // 鼠标在图标附近 → 把它沿"离鼠标"方向推开
+        if (mouse.on) {
+            dx = p.x - mouse.x; dy = p.y - mouse.y;
+            var d2 = dx*dx + dy*dy;
+            if (d2 < R*R && d2 > 0.0001) {
+                var d = Math.sqrt(d2);
+                var force = (1 - d / R) * PUSH;
+                p.vx += (dx / d) * force;
+                p.vy += (dy / d) * force;
+            }
+        }
+        // 弹簧：向"家"加速
+        p.vx += (tx - p.x) * SPRING;
+        p.vy += (ty - p.y) * SPRING;
+        p.vx *= DAMP; p.vy *= DAMP;
+        // 限速，防止鼠标猛甩时粒子飞太远
+        var sp2 = p.vx*p.vx + p.vy*p.vy;
+        if (sp2 > 256) { var s = 16 / Math.sqrt(sp2); p.vx *= s; p.vy *= s; }
+        p.x += p.vx; p.y += p.vy;
+    }
+
+    // 2) 画粒子：冷白小点叠加发光，细密一点、别成霓虹灯
+    lctx.globalCompositeOperation = 'lighter';
+    lctx.fillStyle = 'rgba(235,250,255,1)';
+    for (i = 0; i < parts.length; i++) {
+        p = parts[i];
+        var twinkle = 0.75 + 0.25 * Math.sin(t * 2.2 + p.tw); // 每个粒子亮暗起伏
+        var speed = Math.sqrt(p.vx*p.vx + p.vy*p.vy);
+        var rr = p.r * (1 + speed * 0.06);        // 弹开途中粒子"撑大"一点，有散开感
+        lctx.globalAlpha = 0.28 + 0.45 * twinkle;
+        lctx.beginPath();
+        lctx.arc(p.x, p.y, rr, 0, 6.2832);
+        lctx.fill();
+    }
+    lctx.globalAlpha = 1;
+    lctx.globalCompositeOperation = 'source-over';
+}
+
+var lastT = null;
+function frame(ts) {
+    var t = ts / 1000;
+    if (lastT === null) lastT = t;
+    var dt = Math.min(0.05, t - lastT); lastT = t;  // dt 封顶防切后台回来"跳帧"
+    drawSea(t);
+    stepAndDrawParticles(t);
+    requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+ *  五、鼠标监听 + 启动
+ * ===================================================================== */
+window.addEventListener('mousemove', function(e) {
+    // 换算成图标画布内的坐标（CSS像素）
+    var rect = logo.getBoundingClientRect();
+    var x = e.clientX - rect.left;
+    var y = e.clientY - rect.top;
+    mouse.x = x; mouse.y = y;
+    // 图标区域向外扩一点才算"在上方"→ 靠近边缘就开始散开，更跟手
+    var pad = R_REP * (L / 300) * 0.6;
+    mouse.on = x > -pad && x < rect.width + pad && y > -pad && y < rect.height + pad;
+});
+window.addEventListener('mouseout', function(e) {
+    if (!e.relatedTarget) { mouse.on = false; mouse.x = -9999; mouse.y = -9999; }
+});
+
+// 页面一进来：初始化光点 → 采样图标 → 起动画
+initBubbles();
+sizeLogo();
+buildLogo();
+
+if (!reduced) {
+    requestAnimationFrame(frame);
+} else {
+    // 系统开了"减弱动态"：只画一帧静态（粒子和波浪都不动）
+    drawSea(0);
+    var R2 = R_REP * (L / 300);
+    for (var i2 = 0; i2 < parts.length; i2++) {
+        var q = parts[i2];
+        lctx.globalAlpha = 0.9;
+        lctx.beginPath(); lctx.arc(q.hx, q.hy, q.r, 0, 6.2832); lctx.fill();
+    }
+    lctx.globalAlpha = 1;
+}
+
+/* ---- 点示例问题 → 填进输入框（老习惯：交给表单提交） ---- */
+function fill(txt) {
+    document.getElementById('qInput').value = txt;
+    document.getElementById('qInput').focus();
+}
+
+/* =====================================================================
+ *  六、对话记忆 —— ★ E1-b 之后，这边**一行都没有了**
+ *
+ *  原来这里有 STORAGE_KEY / getMemory / memChars / saveMemory 一整套，
+ *  外加一个 history_json 隐藏字段。现在全归服务端：历史按 cookie 里的 uid
+ *  存在服务端会话里，提问时服务端自己去取。
+ *
+ *  为什么搬走（三个理由，按重要性）：
+ *    ① **安全**：客户端递的历史/分析 = 能往系统提示词里塞东西（提示词注入）。
+ *    ② **一份实现**：字符数上限原先在这边和 main_web.py 各有一份
+ *       （MEM_MAX_CHARS / HISTORY_MAX_CHARS "对齐"，MEM_KEEP_TURNS / HISTORY_KEEP_TURNS
+ *       也"对齐"）—— 靠注释提醒对方保持同步，这就是 C1 那句"两份实现必然漂移"。
+ *       现在裁剪只有 trim_history 一份。
+ *    ③ **换标签页/刷新不再丢**：sessionStorage 是按标签页分的，两个标签页各聊各的。
+ *
+ *  ⚠️ 连带的影响：以前"新对话"是清 sessionStorage，现在得让**服务端**换 session
+ *     —— 就是上面那个「新对话」按钮。
+ * ===================================================================== */
+
+var form = document.getElementById("chatForm");
+var thinkInput = document.getElementById("thinkInput");
+var thinkSwitch = document.getElementById("thinkSwitch");
+
+/* ---- 深度思考开关：勾选状态存在 localStorage ----
+ * 页面每提交一次都会整个重新渲染，不存的话每次都得重新点一遍。
+ * 用 localStorage 而不是 sessionStorage：这是"偏好"，不该随标签页关掉就忘。
+ * 首次访问的默认值写在 HTML 的 checked 上；隐私模式下 localStorage 可能抛异常，
+ * 那就一直用默认值，功能不受影响。 */
+var THINK_KEY = "rag_deep_think";
+try {
+    var savedThink = localStorage.getItem(THINK_KEY);
+    if (savedThink !== null) thinkSwitch.checked = (savedThink === "1");
+} catch (e) { /* 存不了就一路用默认值 */ }
+thinkSwitch.addEventListener("change", function () {
+    try { localStorage.setItem(THINK_KEY, thinkSwitch.checked ? "1" : "0"); } catch (e) {}
+});
+
+form.addEventListener("submit", function() {
+    // ★ E1-b 之后这里只剩一件事 —— 别的字段（历史、分析）都不用前端准备了，
+    //   服务端按 uid 自己去取。前端从这个环节里彻底退出来了。
+    thinkInput.value = thinkSwitch.checked ? "1" : "0";
+});
+
+/* ---- 查询加载动画：问题框下方的水珠凝聚成水球 ----
+ * 待机：十几颗水珠散在舞台里，自己上下轻漂（装饰）。
+ * 点击提交：每颗水珠按 JS 算好的位移"飞向圆心"(CSS transition)，
+ *          约 0.8s 快聚齐时，中央弹出一颗会呼吸的水球，球内轮流显示阶段文字。
+ * 整页表单提交期间当前页面不会被替换，所以动画能一直演到答案的新页面加载完。
+ * 依然【不】阻止默认提交，纯演给用户看；Esc 取消跳转时用 pageshow 兜底复原。 */
+var sendBtn = document.querySelector(".send-btn");
+var stage = document.getElementById("waterStage");
+var ball = document.getElementById("ball");
+var ballText = document.getElementById("ballText");
+var drops = [];
+
+function buildDrops() {
+    // 先清掉旧水珠再重建（窗口 resize 时会重来）
+    var old = stage.querySelectorAll(".drop");
+    for (var o = 0; o < old.length; o++) old[o].remove();
+    drops = [];
+    var W = stage.clientWidth || 600;
+    var H = stage.clientHeight || 118;
+    var N = 16;                                   // 水珠颗数
+    for (var i = 0; i < N; i++) {
+        var d = document.createElement("div");
+        var size = 7 + Math.random() * 10;
+        d.className = "drop";
+        d.style.width = d.style.height = size + "px";
+        // 待机位置：散布中下部，越靠下越密（像聚在"水面"）
+        var r = Math.random();
+        d.style.left = (0.06 * W + r * 0.88 * W) + "px";
+        d.style.top  = (18 + r * r * (H - 44)) + "px";
+        // 各自不同的漂动节奏，避免齐刷刷
+        d.style.animationDuration = (2.4 + Math.random() * 2.4) + "s";
+        d.style.animationDelay    = (Math.random() * 2.2) + "s";
+        stage.appendChild(d);
+        drops.push({ el: d, x: parseFloat(d.style.left), y: parseFloat(d.style.top) });
+    }
+}
+
+function resetStage() {
+    stage.classList.remove("loading");
+    stage.classList.add("idle");
+    ball.classList.remove("show");
+    for (var i = 0; i < drops.length; i++) {
+        drops[i].el.style.transform = "";
+        drops[i].el.style.opacity = "";
+        drops[i].el.style.transitionDelay = "";
+    }
+}
+
+function startLoading() {
+    stage.classList.remove("idle");
+    stage.classList.add("loading");
+    var W = stage.clientWidth || 600;
+    var cx = W / 2, cy = 66;                       // 水球中心坐标
+    // 1) 每颗水珠朝球心飞（带一点散差），错开 14ms 出发 → 有"一颗颗聚拢"的过程
+    for (var i = 0; i < drops.length; i++) {
+        var dp = drops[i];
+        var tx = cx + (Math.random() - 0.5) * 30;
+        var ty = cy + (Math.random() - 0.5) * 24;
+        dp.el.style.transitionDelay = (i * 14) + "ms";
+        dp.el.style.transform = "translate(" + (tx - dp.x) + "px," + (ty - dp.y) + "px) scale(.4)";
+        dp.el.style.opacity = "0";
+    }
+    // 2) 水珠们快聚齐时，水球从中央弹出来
+    setTimeout(function() { ball.classList.add("show"); }, 820);
+    // 3) 球内文字轮流显示当前阶段（前端并不知道后端走到哪，提示性展示）
+    var steps = ["正在理解", "召回知识库", "Rerank 精排", "生成回答"];
+    var k = 0;
+    ballText.textContent = steps[0];
+    var timer = setInterval(function() {
+        k = (k + 1) % steps.length;
+        ballText.textContent = steps[k];
+    }, 2100);
+    // 万一有人按 Esc 取消跳转回到本页 → 复原成待机
+    window.addEventListener("pageshow", function() {
+        clearInterval(timer);
+        sendBtn.disabled = false;
+        resetStage();
+    }, { once: true });
+}
+
+buildDrops();
+window.addEventListener("resize", function() {
+    // 只在待机(没在聚球)时按新宽度重建水珠，避免打断进行中的动画
+    if (!stage.classList.contains("loading")) buildDrops();
+});
+/* ⚠️ 2026-09-19 补的：sizeLogo 原来**没有**任何尺寸监听（波浪/水珠/水泡都有，就它漏了）。
+   后果不是"有点糊"这么轻 —— canvas 的后备存储尺寸不跟着 CSS 宽度走，两边一对不上：
+   图被拉伸发虚，而且 R = R_REP*(L/300)、pad 这些还全按旧的 L 算。
+
+   ★ 为什么用 ResizeObserver 而不是 window 的 resize 监听（两个理由，第二个是硬性的）：
+     ① .emblem 的宽度是 min(42vmin,340px)，跟视口有关；换成 64px 固定之后又跟视口无关了 ——
+        盯"元素自己的尺寸"比盯"窗口尺寸"更贴切，窗口没动但元素变了（欢迎页收起）也能抓到；
+     ② **收欢迎页那一下，resize 监听根本不会触发**，而如果改成在 markAsked 里直接调一次
+        sizeLogo()，量到的是**过渡动画还没走**的旧宽度（340px）——class 刚换、0 毫秒过去，
+        getBoundingClientRect 给的还是旧值。于是后备存储按 340 开，盒子却缩到 64，
+        粒子坐标还停在 340 空间里 → 屏幕上只剩"海洋"左上角一小块糊图，**要刷新才能好**。
+        ResizeObserver 是在**每次真实尺寸变化之后**回调的，正好把过渡动画的
+        每一帧都跟上（每次按 k = 新/旧 缩放一次，连着缩放等价于一次缩到底）。
+   ⚠️ 不会形成回调死循环：sizeLogo 改的是 canvas 的**后备存储**（width/height 属性），
+      而 #logo 的 CSS 尺寸是 100%/100% 定死的，不受后备存储影响 → 不会反过来触发布局。 */
+if (window.ResizeObserver) {
+    new ResizeObserver(sizeLogo).observe(logo);
+}
+form.addEventListener("submit", function() {
+    sendBtn.disabled = true;   // 防手抖重复提交（答案的新页面加载后按钮自然恢复）
+    startLoading();
+});
+
+/* =====================================================================
+ *  七、流式这条路：思考 → 回答
+ *
+ *  提交被拦下来之后按顺序跑两段，两段都是 POST + ndjson 流：
+ *    ① /chat/think   深度思考（开关关掉就整段跳过），分析边生成边显示在本轮的思考段里；
+ *    ② /chat/stream  路由 → 检索 → 生成回答，每张卡由服务端渲染好、一条条发过来。
+ *  分两段而不是一个请求流到底：第①段是"可选的、能独立失败的"，关掉开关时它整段不存在 ——
+ *  拆开之后开关就只是"跳过一段"这么简单；而且分析只算一次（第二段把它当参数传回来）。
+ *
+ *  ★ 为什么第②段是必须的（不能还像以前那样"流完思考就 form.submit()"）：
+ *    整页提交意味着**再等一次完整的往返**才能看到第一个字，而那时候模型已经整段写完了 ——
+ *    用户干等的时间一点没少。思考流得再好看，真正要等的那 10 秒还在干等。
+ *
+ *  任何一步走不通（浏览器不支持、接口报错、引擎不支持流式），一律退回整页提交。
+ *  退回时**分析要是有就带走** —— 那是已经花掉的一次模型调用，不能白花。
+ *  老路一直是好的，所以这个功能【只可能让体验变好，不会让页面变不能用】。
+ * ===================================================================== */
+// ★ E1-b：analysisInput / historyInput 两个变量删了 —— 对应的隐藏字段已经不存在。
+var qInput = document.getElementById("qInput");
+var results = document.getElementById("results");
+var chatScroll = document.getElementById("chatScroll");
+
+/* =====================================================================
+ *  六点五、一轮对话的骨架（★ 2026-09-19 聊天布局）
+ *
+ *  一轮 = 一个 .turn：右边是用户气泡，左边是助手气泡 ——
+ *  **思考 / 工具选择 / 资料 / 回答 四段全挤在同一个助手气泡里**（用户要的"不要分框"）。
+ *  四段各自是 .sec，气泡那层玻璃背景只有一份（见 CSS）。
+ *
+ *  ★ 为什么骨架由 JS 搭、而不是等服务端的 answer_open：
+ *    思考是**先**流的（streamThink 打 /chat/think），那时候 answer_open 还没影 ——
+ *    等它来建气泡，思考的字就没地方落。所以**提交的那一刻**就把骨架搭好。
+ *  ⚠️ 代价：这段骨架在 index.html 的 Jinja 里还有一份（服务端渲染的老路要用）。
+ *    两份必然漂移 —— 所以 test_agent_plumbing.py 第 13b 节钉着"两边的 class 必须一致"
+ *    （把两边出现的那组 class 字符串抠出来比一遍）。改这里就得同步改那边。
+ *
+ *  ⚠️ 这里一律用 createElement + 直接拿引用，**不给元素起 id**：
+ *    多轮累积之后 id 会重复，getElementById 只会拿到最早那一轮的元素。
+ *    （这也是 addCard 当初用"离屏 box 再取 firstElementChild"而不是 insertAdjacentHTML
+ *      的同一个理由：要拿到**这一轮**那个节点的引用。）
+ * ===================================================================== */
+var THINK_SEC_HTML = '<details open>'
+                   + '<summary class="thinkSummary"></summary>'
+                   + '<p class="think-text thinkText"></p>'
+                   + '</details>';
+var currentTurn = null;      // 正在跑的这一轮；没有就说明此刻没有在跑
+
+function openTurn(question) {
+    var root = document.createElement("div");   root.className = "turn";
+
+    var userMsg = document.createElement("div"); userMsg.className = "msg user";
+    var userBubble = document.createElement("div"); userBubble.className = "bubble";
+    // ★ textContent 而不是 innerHTML：这是**用户输入的原文**，塞进 innerHTML 就是 XSS 入口
+    userBubble.textContent = question;
+    userMsg.appendChild(userBubble);
+
+    var botMsg = document.createElement("div"); botMsg.className = "msg bot";
+    var bubble = document.createElement("div"); bubble.className = "bubble";
+
+    // 思考段：现在就建好、默认藏着。深度思考关掉时它一直藏着；engine 不支持流式时也一样。
+    var thinkSec = document.createElement("div");
+    thinkSec.className = "sec think-block";
+    thinkSec.hidden = true;
+    thinkSec.innerHTML = THINK_SEC_HTML;
+
+    bubble.appendChild(thinkSec);
+    botMsg.appendChild(bubble);
+    root.appendChild(userMsg);
+    root.appendChild(botMsg);
+    results.appendChild(root);                  // 累积：新的一轮接在旧的下面
+
+    currentTurn = {
+        root: root,
+        bubble: bubble,
+        thinkSec: thinkSec,
+        thinkSummary: thinkSec.querySelector(".thinkSummary"),
+        thinkText: thinkSec.querySelector(".thinkText"),
+        answerText: null,       // 等 answer_open 到了才有
+        routeSec: null,         // 等 route 事件到了才有
+        question: question
+    };
+    toBottom(true);             // 刚提交，把新的一轮顶到眼前
+    return currentTurn;
+}
+
+/* 滚到底 —— 但**用户自己往上翻的时候不抢**（正在看上面的历史，被拽下来很烦）。
+   nearBottom 必须在**追加内容之前**量：追加之后 scrollHeight 已经变了，
+   再用它判断就永远是"不在底部"。
+   ⚠️ 这是全文件唯一碰 scrollTop 的地方（原来只有一处 scrollIntoView）。 */
+function nearBottom() {
+    return (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) < 90;
+}
+function toBottom(force) {
+    if (force === true || nearBottom()) chatScroll.scrollTop = chatScroll.scrollHeight;
+}
+
+/* 第一次提问：欢迎页（大粒子「海洋」）收起成顶部一行。
+   ★ 这里**只负责换类名**，canvas 尺寸的事交给上面那个 ResizeObserver。
+     ⛔ 别在这里直接调 sizeLogo()：class 刚换、过渡动画还没走，
+        getBoundingClientRect 量到的还是旧宽度（340px），后备存储就开错了，
+        而 0.38s 后盒子缩到 64px —— 屏幕上剩一片糊图，要刷新才能好。
+   ⛔ 也绝不能把 .emblem 改成 display:none：0 宽度会让 sizeLogo 静默 return，
+     粒子全塌在原点，而且**永久坏掉**（L 停在 0，k = L/old = 1 不再重算）—— 只能刷新。 */
+function markAsked() {
+    var b = document.body;
+    if (!b || !b.classList || !b.classList.contains("welcome")) return;
+    b.classList.remove("welcome");
+}
+
+/* 读一个 ndjson 流：每解析出一行就交给 onEvent(ev)；onEvent 返回 false 就停止读。
+   ★ /chat/think 和 /chat/stream 共用这一份 —— "半个汉字"和"半行 JSON"这两个坑
+     只该踩一次。写两遍的话，必然有一遍漏掉 {stream:true}（跟服务端那条规矩一样：
+     同一件事只留一份实现）。 */
+function readNdjson(resp, onEvent) {
+    if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
+    var reader = resp.body.getReader();
+    // stream:true 是关键：一个汉字占 3 个字节，而网络分片是按字节切的，
+    // 完全可能把"温"切成两半。不带这个参数就会各自解码 → 乱码。
+    // （这就是"半个汉字"那个经典坑，服务端读 DeepSeek 的流时也是同一个道理。）
+    var decoder = new TextDecoder("utf-8");
+    var buffer = "";            // 上一次没读完的残行，留着跟下一块拼
+
+    function pump() {
+        return reader.read().then(function (res) {
+            if (res.done) return;
+            buffer += decoder.decode(res.value, { stream: true });
+            var lines = buffer.split("\n");
+            // split 完最后一段可能是半行 —— 塞回 buffer 等下一块，绝不能现在解析
+            buffer = lines.pop();
+            for (var i = 0; i < lines.length; i++) {
+                if (!lines[i]) continue;
+                var ev = null;
+                try { ev = JSON.parse(lines[i]); } catch (e) { continue; }
+                if (onEvent(ev) === false) return;   // 已经有结论，不用再往下读了
+            }
+            return pump();
+        });
+    }
+    return pump();
+}
+
+/* 让加载动画和按钮收场。
+   整页提交那条路靠"页面跳走 + pageshow"自动收；流式这条路**不会跳页**，
+   所以必须手动收 —— 否则水球一直转、按钮一直是灰的，看起来像卡死了。 */
+function stopLoading() {
+    resetStage();
+    sendBtn.disabled = false;
+}
+
+function submitNormally() {
+    form.submit();   // 注意：submit() 不触发 submit 事件，所以不会又绕回这个拦截
+}
+
+/* 退回整页提交。
+   ★ E1-b 之后它**退化成一个空壳**了：原来这里要分"分析带不带得走"两种情况
+     （带了就直接提交，没带就先清干净），现在分析归服务端管，没得选。
+     留着这个函数名不删，是因为调用点有好几处（流式各处失败都会退到这儿），
+     而且"退回整页提交"这件事本身以后可能还有别的收拾动作。 */
+function fallbackToForm() {
+    stopLoading();
+    submitNormally();
+}
+
+function streamThink() {
+    var t = currentTurn;
+    if (!t) return;                 // 没有正在跑的一轮（不该发生）—— 宁可不写，别写错地方
+    var body = new URLSearchParams();
+    body.set("question", t.question);
+    // ★ E1-b：不再带 history_json —— 服务端按 cookie 里的 uid 自己去取。
+
+    t.thinkSec.hidden = false;
+    t.thinkSummary.textContent = "🧠 正在深度思考（模型先在分析这个问题，还没开始查资料）";
+    t.thinkText.textContent = "";
+    t.thinkText.classList.add("think-live");   // 末尾的闪动光标：表示还在往下写
+
+    var analysis = "";
+    var finished = false;      // 这一跳"有结论了"（不管是成功还是失败）
+    var gotAnalysis = false;   // 分析**到手了**（服务端已经存下，接着流回答就行）
+
+    fetch("/chat/think", { method: "POST", body: body })
+        .then(function (resp) {
+            return readNdjson(resp, function (ev) {
+                if (ev.type === "delta") {
+                    analysis += ev.text;
+                    t.thinkText.textContent = analysis;
+                    toBottom();
+                } else if (ev.type === "done") {
+                    // ★ E1-b：分析不再由前端保管（原来要塞进隐藏字段带回去），
+                    //   服务端在发出这条 done 之前已经存好了。前端只记一个"成了"。
+                    gotAnalysis = true;
+                    finished = true;
+                    return false;
+                } else {
+                    // unsupported（本地引擎还没做流式）或 error：
+                    // 都算"这条路走不通"，退回去走老路
+                    finished = true;
+                    return false;
+                }
+            });
+        })
+        .then(function () {
+            t.thinkText.classList.remove("think-live");
+            if (finished && gotAnalysis) {
+                // 分析到手 → **接着流回答**（以前这里是一句 form.submit()，
+                // 那样等于把好不容易省下的等待时间又还回去了）。
+                // 标题也换掉：思考已经写完，还挂着"正在思考"会让用户以为没进展、
+                // 不知道该不该等 —— 而模型其实已经在写答案了。
+                t.thinkSummary.textContent = "🧠 深度思考过程（模型选工具之前，先自己分析了一遍）";
+                streamAnswer();
+            } else {
+                t.thinkSec.hidden = true; // 没拿到 → 藏起这个空段，退回老路
+                submitNormally();
+            }
+        })
+        .catch(function () {
+            // 网络/接口出错：别让用户看着"正在思考"卡住，直接退回老路
+            t.thinkSec.hidden = true;
+            submitNormally();
+        });
+}
+
+/* =====================================================================
+ *  八、最终回答的流式显示（★ 2026-09-19）
+ *
+ *  事件怎么用（协议表在 main_web.py 的 chat_stream_endpoint 上面）：
+ *    answer_open → 服务端渲染好的答案段，塞进**这一轮**的气泡
+ *    route/sources → 服务端渲染好的段，同样塞进这一轮的气泡
+ *    timings     → 补进**这一轮**工具段里那个 .routeTimings 占位
+ *    done        → 存对话记忆（这轮不跳页，所以得由 JS 来存）
+ *
+ *  ⚠️ 到达顺序 ≠ 视觉顺序：服务端发的是 answer_open → route → sources，
+ *     但页面上要排成 思考 → 工具 → 资料 → 回答。靠的是 CSS 的 flex order
+ *     （见 .bubble > .sec 那几条），**不是**靠追加顺序 —— 所以下面可以放心按到达顺序 append。
+ *
+ *  ★ 原来的 clearResults() 被**删掉**了（2026-09-19 聊天布局）：
+ *    它干的是"每问一次清空上一轮"，那是卡片布局的规矩。累积模式不清任何东西 ——
+ *    新的一轮是加到 #results 末尾的（openTurn 里），旧的一轮原地留着。
+ *    ⚠️ 唯一还"丢历史"的地方是 fallbackToForm()：它整页重发，页面一刷新
+ *       就只剩这一轮了（服务端渲染那条路不画历史）。这是已知取舍，不是 bug：
+ *       兜底路由本来就只在流式坏掉时才走，代价是**屏幕上**的滚动记录，
+ *       喂给模型的对话记忆存在**服务端**（E1-b），不受影响。
+ * ===================================================================== */
+
+/* 追加一段服务端渲染好的 HTML，返回那个段元素（工具段后面还要往里补耗时）。 */
+function addCard(html) {
+    if (!html) return null;    // 渲染失败 → 这段不发（服务端已经留痕了）
+    // 不直接用 insertAdjacentHTML：那个不返回插入的节点，拿不到工具段的引用，
+    // 后面 timings 就没法只补进"这一轮"的那段里（页面上可能还留着上一轮的）。
+    var box = document.createElement("div");
+    box.innerHTML = html;
+    var sec = box.firstElementChild;
+    if (!sec) return null;
+    // ★ 落点是**这一轮的气泡**，不是 #results（累积多轮时后者会把第二轮的
+    //   工具段挂到第一轮底下去）。没有正在跑的一轮就退回 #results，至少不丢内容。
+    (currentTurn ? currentTurn.bubble : results).appendChild(sec);
+    return sec;
+}
+
+/* ★ E1-b：原来这里有个 saveTurn(question, answer) —— 前端把这一轮存回
+   sessionStorage。现在**整个函数删掉了**：服务端在流的最后一条事件之前
+   就已经把这一轮记进会话（见 main_web.py 的 chat_stream_endpoint），
+   前端再记一遍就是**同一条数据两份实现**，迟早对不上。 */
+
+function streamAnswer() {
+    var t = currentTurn;
+    if (!t) return;
+    // ★ 问题从**这一轮**里拿，不再去重读 #qInput：提交时输入框已经清空了，
+    //   而本函数是 streamThink() 的 then 里异步调起的 —— 那时读到的会是空串。
+    //   （老代码靠"重读输入框"拿问题是**不清空才碰巧对**的。）
+    var question = t.question;
+    var body = new URLSearchParams();
+    body.set("question", question);
+    body.set("deep_think", thinkInput.value);
+    // ★ E1-b：history_json 和 analysis 两个字段都删了 ——
+    //   历史和"前端算好的分析"现在都在服务端，按 cookie 里的 uid 取。
+
+    var answerText = null;      // 这一轮的答案 <p>，等段到了才取（取早了页面上根本没有它）
+    var answer = "";            // 前端自己拼的，用来显示
+    var finalAnswer = "";       // 以服务端 done 那份为准（存记忆用它）
+    var finished = false;
+    var unsupported = false;
+
+    fetch("/chat/stream", { method: "POST", body: body })
+        .then(function (resp) {
+            return readNdjson(resp, function (ev) {
+                if (ev.type === "answer_open") {
+                    if (!ev.html) throw new Error("答案段没渲染出来");
+                    var sec = addCard(ev.html);
+                    if (!sec) throw new Error("答案段没渲染出来");
+                    // ★ 必须在**注入之后**取：注入之前这个元素在页面上根本不存在。
+                    // 用 sec 限定范围而不是 document 全局找 —— 累积多轮后页面上
+                    // 有 N 个 .liveAnswerText，全局找会拿到最早那一轮的（往死轮里写字）。
+                    answerText = sec.querySelector(".liveAnswerText");
+                    if (answerText) answerText.classList.add("stream-live");
+                    // 有东西出来了 = 用户已经看见内容了，水球可以收工
+                    stopLoading();
+                    toBottom(true);      // 这一轮刚开始，直接顶到眼前
+                } else if (ev.type === "route") {
+                    t.routeSec = addCard(ev.html);
+                } else if (ev.type === "sources") {
+                    addCard(ev.html);
+                } else if (ev.type === "timings") {
+                    // ⚠️ 只补进**这一轮**的工具段。全局 getElementById("routeTimings")
+                    //    会补到上一轮那段上（累积模式下页面上还留着）。
+                    if (t.routeSec) {
+                        var slot = t.routeSec.querySelector(".routeTimings");
+                        if (slot) slot.innerHTML = ev.html;
+                    }
+                } else if (ev.type === "delta") {
+                    answer += ev.text;
+                    if (answerText) answerText.textContent = answer;
+                    toBottom();
+                } else if (ev.type === "done") {
+                    finalAnswer = ev.answer;
+                    finished = true;
+                    if (answerText) answerText.classList.remove("stream-live");
+                    stopLoading();
+                    // ★ E1-b：这里原来有一句 saveTurn(question, finalAnswer)，
+                    //   前端把这一轮写回 sessionStorage。现在服务端在发出这条 done
+                    //   **之前**就记好了（见 chat_stream_endpoint 里 append_turn 的位置），
+                    //   前端什么都不用做。
+                    toBottom();
+                    return false;
+                } else if (ev.type === "unsupported") {
+                    // 引擎不支持流式（本地模型，STREAM_OK=False）。服务端**在开工之前**
+                    // 就说了，所以一个模型调用都还没花 —— 直接走老路，不算浪费。
+                    finished = true;
+                    unsupported = true;
+                    return false;
+                } else if (ev.type === "error") {
+                    // 服务端已经把堆栈落盘了，页面上只给人话。
+                    // ⚠️ 上面流出来的字**不抹掉**：那是模型真写出来的东西。
+                    //    直接把它盖掉换成错误信息，等于把"已经答了一半"这件事也抹掉了。
+                    //    所以是**接在后面**说清楚"就到这里，后面没生成出来"。
+                    finished = true;
+                    if (answerText) {
+                        answerText.classList.remove("stream-live");
+                        answerText.textContent = (answer ? answer + "\n\n" : "") + ev.message;
+                    } else {
+                        // 答案段都还没到就炸了（例如路由那一步就挂了）——
+                        // 原来这种情况错误信息**整个丢掉**，只剩一个空气泡。补上。
+                        var esec = document.createElement("div");
+                        esec.className = "sec err";
+                        esec.textContent = ev.message;
+                        t.bubble.appendChild(esec);
+                    }
+                    stopLoading();
+                    toBottom();
+                    return false;
+                }
+            });
+        })
+        .then(function () {
+            if (unsupported) {
+                // 还没花模型调用 → 干干净净退回老路。
+                // 先把刚建的那个空壳收掉：openTurn 只搭了架子，一个段都还没到，
+                // 留着就是个空气泡（整页提交成功的话页面会刷新、本来也看不见；
+                // 但用户按 Esc 取消跳转时它还杵在那儿）。
+                if (t.root && t.root.remove) t.root.remove();
+                // ⚠️ 整页提交会**刷新页面**，屏幕上累积的几轮全没了（服务端只渲染这一轮）。
+                //    已知取舍，见本段开头的说明。
+                fallbackToForm();
+                return;
+            }
+            if (finished) return;
+            // 服务端没发 done 就把流关了（连接被掐、进程挂了）—— 当失败处理。
+            throw new Error("流提前结束，没等到 done");
+        })
+        .catch(function () {
+            // 回答这条流挂了。退回整页提交 —— 整页会把这一轮**重新渲染一遍**，
+            // 所以上面流出来的半截内容不会被留下，不用手工清。
+            fallbackToForm();
+        });
+}
+
+/* 拦截提交：**只要浏览器支持流式就流**（不再看深度思考开关）。
+   为什么解绑那个开关：开关管的是"要不要多花一次模型调用去分析"，
+   跟"回答要不要边生成边显示"是两件事。以前绑在一起，等于"不想多花钱的人反而等得最久"。
+   这个监听器必须注册在【前面那两个之后】（它们一个填隐藏字段、一个起加载动画），
+   否则读到的是还没填好的值 —— JS 的监听器是按注册顺序触发的。 */
+form.addEventListener("submit", function (ev) {
+    if (!window.fetch || !window.TextDecoder || !window.URLSearchParams) {
+        return;   // 老浏览器：一点不碰老路
+    }
+    ev.preventDefault();
+    // ★ 顺序有讲究：
+    //   ① 先把问题抄下来 —— 下一行就把它清空了，而 streamAnswer 是异步的；
+    //   ② markAsked() 收欢迎页（要在建气泡之前，sizeLogo 才有正确的宽度可量）；
+    //   ③ openTurn() 建**这一轮**的骨架（思考流马上就要往里写，等 answer_open 来不及）；
+    //   ④ 清空输入框（微信式：话已经说进框里了，输入框该空了）。
+    var q = qInput.value;
+    markAsked();
+    openTurn(q);
+    qInput.value = "";
+    if (thinkSwitch.checked) {
+        streamThink();     // 先流思考；它跑完会接着调 streamAnswer()
+    } else {
+        streamAnswer();
+    }
+});
+
+/* ★ E1-b：这里原来有一整段「结果页专用」的记忆脚本（外面套着 if question 那个块）——
+   整页提交（/chat）的结果页渲染出来时，它把这一轮"用户问了什么 + 模型答了什么"
+   写进客户端的 sessionStorage，还带一个去重守卫（防刷新重发记两次）。
+   ⚠️ 这条注释里**故意不写** Jinja 的块标签：Jinja 不认识 JS 注释，见到就会真的去配对
+      （本文件第 16 行和 1443 行都记着这个坑，我这次又踩了一遍）。
+
+   现在**整段删掉**，两件事都搬去服务端了：
+     · 记这一轮 → main_web.py 的 chat_endpoint 里那句 sessions.append_turn
+     · 去重守卫 → session.py 的 append_turn（判据一模一样：最后一条 user 是不是这次的提问）
+
+   ⚠️ 那个守卫**必须**跟着搬走、不能留在前端：这轮 POST 要是重发，服务端这边
+      才是唯一能看出"这条已经记过"的地方 —— 前端的 sessionStorage 现在已经不是真源了。 */
+
+
+/* =====================================================================
+ *  九、一进页面就把历史翻到最后（2026-10-12）
+ *
+ *  抽屉里点开一段老会话，服务端会把**整段历史**渲染出来（见 #results 里那个遍历
+ *  turns 的循环）。要是停在最顶上，看到的是几天前那句话，会以为
+ *  "没加载出来 / 记录丢了"。ChatGPT 停在最新那句，这里跟着来。
+ *
+ *  ⚠️ 又踩了一次：这条注释刚写成「见 #results 里那个 + 一对块标签」的样子，
+ *     Jinja 立刻报 Unexpected end of template（要 endfor）—— 它不认识 JS 注释，
+ *     见到块标签就真的去配对。本文件第 16 行、1443 行、1777 行都记着这个坑。
+ *     **JS 注释里一律不许出现那两对花括号。**
+ *
+ *  ★ 只管"有历史"这一种情况，欢迎页（body 上还挂着 .welcome）不碰：
+ *    那一页是居中的大图，硬滚一下等于把 logo 顶出去一截，得不偿失。
+ *  ★ 复用 `toBottom(true)`，不自己写 scrollTop —— 上面第 1461 行那句
+ *    「这是全文件唯一碰 scrollTop 的地方」得继续成立，多一处就是多一份会漂的实现。
+ *  ★ 为什么要等一帧：脚本在 </body> 前，DOM 是齐的，但粒子/水波那几段初始化
+ *    可能刚动过布局，此刻量到的 scrollHeight 还可能偏小 —— 滚下去会差一截。
+ *    requestAnimationFrame 把这件事推到下一次布局之后，最稳。
+ *  ★ 跟那个提交拦截器（上面第 1753 行）毫无关系：这里纯读不写，
+ *    就算整个炸了，也只是"没自动翻到底"，提问照常。
+ * ===================================================================== */
+(function scrollToLatest() {
+    if (document.body.classList.contains("welcome")) return;
+    var raf = window.requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
+    raf(function () { toBottom(true); });
+})();
+</script>
+</body>
+</html>

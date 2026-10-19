@@ -1,0 +1,26 @@
+idx,lang,question,gold_title,content_strict,content_relaxed,rrf_strict,rrf_relaxed,rrf_bm25_strict,rrf_bm25_relaxed,rerank_strict,rerank_relaxed,gold_n,gold_titles,content_all,rrf_all,rrf_bm25_all,rerank_all,content_recall8,rrf_recall8,rerank_recall8
+166,zh,热带太平洋次表层海水的盐度为什么会异常变化？主要是受哪些过程控制的？,在热带太平洋次表层，盐度异常变化的主要驱动因素是什么？,2,2,1,1,1,1,1,1,1,"[""在热带太平洋次表层，盐度异常变化的主要驱动因素是什么？""]",2,1,1,1,1.0,1.0,1.0
+13777,zh,对表层海水温度做谐波分析时，拆出来的年周期和半年周期分量各自反映什么物理含义？,表层海水温度的谐波分析中，年周期和半年周期分量分别代表什么意义？,1,1,1,1,1,1,1,1,1,"[""表层海水温度的谐波分析中，年周期和半年周期分量分别代表什么意义？""]",1,1,1,1,1.0,1.0,1.0
+15724,zh,河口沉积物里的有机质为什么分布不均匀？潮汐动力在这里起多大作用？,潮汐动力学如何影响河口沉积物中有机质的分布？,,,3,3,1,1,1,1,1,"[""潮汐动力学如何影响河口沉积物中有机质的分布？""]",,3,1,1,0.0,1.0,1.0
+16483,zh,潮汐流跟风浪一起作用时，是怎么影响海底沉积物发生再悬浮和絮凝的？,潮汐流与风浪的相互作用如何影响沉积物再悬浮和絮凝动力学？,6,6,1,1,1,1,1,1,1,"[""潮汐流与风浪的相互作用如何影响沉积物再悬浮和絮凝动力学？""]",6,1,1,1,1.0,1.0,1.0
+18824,zh,潮汐模型的精度怎么提升？把卫星高度计的数据同化进去，比只靠验潮仪测有什么好处？,与仅使用验潮仪测量相比，同化卫星高度计数据如何提高潮汐模型的准确性？,1,1,1,1,1,1,1,1,1,"[""与仅使用验潮仪测量相比，同化卫星高度计数据如何提高潮汐模型的准确性？""]",1,1,1,1,1.0,1.0,1.0
+20593,zh,想判断陆地输入对近海海水水质的影响有多大，能不能用营养盐通量的算法来估算？,如何利用营养盐通量计算评估陆源输入对海洋水质的影响？,1,1,1,1,1,1,1,1,1,"[""如何利用营养盐通量计算评估陆源输入对海洋水质的影响？""]",1,1,1,1,1.0,1.0,1.0
+20937,zh,从海底沉积物里的黑碳含量变化，能读出人类过去使用能源方式的历史吗？,海洋环境中黑碳（BC）的沉积如何反映人类能源消费模式的历史变化？,8,8,1,1,5,5,2,2,1,"[""海洋环境中黑碳（BC）的沉积如何反映人类能源消费模式的历史变化？""]",8,1,5,2,1.0,1.0,1.0
+22308,zh,要测海洋沉积物样品里的碳酸钙含量，一般都有哪些常用的实验方法？,测定海洋沉积物样品中碳酸钙含量的常用方法有哪些？,1,1,1,1,1,1,1,1,1,"[""测定海洋沉积物样品中碳酸钙含量的常用方法有哪些？""]",1,1,1,1,1.0,1.0,1.0
+22784,zh,束毛藻在热带和亚热带海洋生态里扮演什么角色？它们一般分布在哪类海域？,热带和亚热带海洋生态系统中束毛藻（Trichodesmium）的生态角色及分布规律是什么？,1,1,1,1,1,1,1,1,1,"[""热带和亚热带海洋生态系统中束毛藻（Trichodesmium）的生态角色及分布规律是什么？""]",1,1,1,1,1.0,1.0,1.0
+27565,zh,还没破碎的海面波浪也能搅动海洋上层吗？它靠什么机制促进上层的混合？,波浪的非破碎效应对海洋上层混合有何贡献？,7,7,,,,,1,1,1,"[""波浪的非破碎效应对海洋上层混合有何贡献？""]",7,,,1,1.0,0.0,1.0
+28907,zh,内孤立波在海水里传播得快不快，跟半日潮的周期有关系吗？,半日潮周期对内孤立波的传播速度有何影响？,3,3,1,1,1,1,1,1,1,"[""半日潮周期对内孤立波的传播速度有何影响？""]",3,1,1,1,1.0,1.0,1.0
+29468,zh,想找海洋灾害造成的经济损失有没有周期性规律，用小波分析方法应该怎么入手研究？,如何利用小波分析方法研究海洋灾害经济损失的周期性特征？,1,1,1,1,1,1,1,1,1,"[""如何利用小波分析方法研究海洋灾害经济损失的周期性特征？""]",1,1,1,1,1.0,1.0,1.0
+32131,zh,藻类水华从暴发到消退，浮游动物在里头起了推波助澜还是抑制的作用？,浮游动物如何影响海洋中藻类水华的发生和消退？,1,1,1,1,1,1,1,1,1,"[""浮游动物如何影响海洋中藻类水华的发生和消退？""]",1,1,1,1,1.0,1.0,1.0
+32171,zh,估算海洋里细菌的碳含量时，转换因子会不会因为细菌的个头大小和种类不同而改变？,在海洋环境中，细菌细胞的大小和种类如何影响其碳含量的转换因子？,1,1,1,1,1,1,1,1,1,"[""在海洋环境中，细菌细胞的大小和种类如何影响其碳含量的转换因子？""]",1,1,1,1,1.0,1.0,1.0
+32932,zh,海水的温度、盐度一变，海水的酸碱度也就是 pH 值会跟着怎么变？,温度和盐度的变化如何影响海水的pH值？,2,2,1,1,1,1,1,1,1,"[""温度和盐度的变化如何影响海水的pH值？""]",2,1,1,1,1.0,1.0,1.0
+33542,zh,海底沉积物里藻类休眠孢子的丰度，能不能反映水体富营养化的程度？两者有什么关系？,海洋沉积物中的藻类休眠阶段和孢子的丰度与水体富营养化之间有什么关系？,1,1,1,1,1,1,1,1,1,"[""海洋沉积物中的藻类休眠阶段和孢子的丰度与水体富营养化之间有什么关系？""]",1,1,1,1,1.0,1.0,1.0
+33658,zh,海洋工程里养殖网箱的网衣，想减小水流阻力，该从哪些设计参数入手优化？,在海洋工程中，如何优化网衣的设计以减少其水阻力？,3,3,1,1,1,1,1,1,1,"[""在海洋工程中，如何优化网衣的设计以减少其水阻力？""]",3,1,1,1,1.0,1.0,1.0
+47389,zh,甲壳动物卵巢发育过程中单烯酸含量会升高，这在生理上可能跟哪些过程有关？,甲壳动物卵巢发育过程中，单烯酸含量的增加可能与哪些生理过程相关？,1,1,1,1,1,1,1,1,1,"[""甲壳动物卵巢发育过程中，单烯酸含量的增加可能与哪些生理过程相关？""]",1,1,1,1,1.0,1.0,1.0
+47876,zh,长江口及邻近海域沉积物里的正构烷烃分布特征，能反映出哪几股水团在相互作用？,长江口及邻近海域的沉积物中正构烷烃的分布特征如何反映不同水团的相互作用？,3,3,1,1,1,1,1,1,1,"[""长江口及邻近海域的沉积物中正构烷烃的分布特征如何反映不同水团的相互作用？""]",3,1,1,1,1.0,1.0,1.0
+48887,zh,在珊瑚岛周边水域做水深反演的时候，为什么海底底质类型不同，反演结果会差很多？,为什么在珊瑚岛周边水域进行水深反演时，底质类型会影响反演结果？,,,2,2,4,4,1,1,1,"[""为什么在珊瑚岛周边水域进行水深反演时，底质类型会影响反演结果？""]",,2,4,1,0.0,1.0,1.0
+44524,en,Why does the elasticity of the Earth's crust matter for how a tsunami wave is generated during an undersea earthquake?,How does the elasticity of the Earth's crust affect the generation of tsunami waves during submarine earthquakes?,1,1,1,1,1,1,1,1,1,"[""How does the elasticity of the Earth's crust affect the generation of tsunami waves during submarine earthquakes?""]",1,1,1,1,1.0,1.0,1.0
+39389,en,Seamount cobalt-rich crusts accumulate at only about 1 mm per million years — what does such an extremely slow growth rate mean for using these crusts in paleoceanographic studies?,How does the slow growth rate of seamount cobalt-rich crusts (approximately 1 mm per million years) impact their use in paleoceanographic studies?,,,2,2,2,2,1,1,1,"[""How does the slow growth rate of seamount cobalt-rich crusts (approximately 1 mm per million years) impact their use in paleoceanographic studies?""]",,2,2,1,0.0,1.0,1.0
+36474,en,What are the likely ecological consequences if petroleum pollution hits a marine phytoplankton community?,What are the potential ecological consequences of petroleum pollution on marine phytoplankton communities?,7,7,2,2,2,2,1,1,1,"[""What are the potential ecological consequences of petroleum pollution on marine phytoplankton communities?""]",7,2,2,1,1.0,1.0,1.0
+42414,en,How do the bacteria living on corals contribute to the production of dimethyl sulfide (DMS) in the marine environment?,How do coral-associated bacteria contribute to the production of dimethyl sulfide (DMS) in marine ecosystems?,1,1,1,1,1,1,1,1,1,"[""How do coral-associated bacteria contribute to the production of dimethyl sulfide (DMS) in marine ecosystems?""]",1,1,1,1,1.0,1.0,1.0
+24664,en,Which factors dominate the shape of the upper-layer water circulation in the South China Sea?,What are the main factors influencing the upper-layer circulation in the South China Sea?,,,2,2,1,1,1,1,1,"[""What are the main factors influencing the upper-layer circulation in the South China Sea?""]",,2,1,1,0.0,1.0,1.0

@@ -1,0 +1,34 @@
+{# ============================================================================
+   工具选择卡（路由那一步，模型原样吐出来的东西）—— 整页渲染和流式**共用这一份**。
+
+   ★ 注意最后那个 <span class="routeTimings"> 占位：
+     流式时这张卡是**提前发**的（路由一跑完就发，好让用户早一点看见"agent 选了哪个工具"），
+     那一刻"执行工具"那段耗时还没产生 → 占位先空着，全部跑完后端点再发一条
+     {"type":"timings"} 事件把内容补进来（见 index.html 第七节）。
+     整页渲染那条路是一次性渲染好的，占位当场就有内容。
+   ============================================================================ #}
+{% if decision %}
+<div class="sec route-block">
+    <!-- 2026-09-19 聊天布局：**默认折叠**（用户定的：思考展开、工具和资料折叠）。
+         它排在回答上面，展开就等于把答案往下推一屏。 -->
+    <details>
+        <summary>🔧 工具选择（路由这一步，模型原样吐出来的东西）</summary>
+        <pre class="route-json">{{ decision.raw }}</pre>
+        <p class="route-meta">
+            后端实际选中：<code>{{ decision.tool }}</code>
+            参数：<code>{{ decision.args_json }}</code>
+            {% if tool_result %}
+            <!-- 纯函数工具（换算/计算）算出来的原始结果。摊在这里是为了让你能
+                 对照模型回答里的数字 —— 它要是把 37.04 抄成 37.4，一眼就能看见。 -->
+            <br>工具返回：<code>{{ tool_result }}</code>
+            {% endif %}
+            {% if decision.by_fallback %}
+            <br><span class="route-warn">⚠️ 模型这次没吐出合法 JSON，上面这个工具是
+            关键词规则兜底选的（不是模型的判断）</span>
+            {% endif %}
+            <!-- ⚠️ class 不是 id：累积多轮后 id 会重复（同 _frag_answer.html 的说明） -->
+            <span class="routeTimings">{% include "_frag_timings.html" %}</span>
+        </p>
+    </details>
+</div>
+{% endif %}

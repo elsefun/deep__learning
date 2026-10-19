@@ -1,0 +1,42 @@
+{# ============================================================================
+   资料卡（检索到的 N 份参考）—— 整页渲染和流式**共用这一份**。
+
+   一条 = 一**份**资料，不是一条 chunk：一份可能由原文里相邻的好几块拼成
+   （C1 的拼接，见 context_builder）。所以：
+     · 标题说"份"；
+     · 溯源标 title（原问题），**不是** source —— source 是数据文件路径，对用户零信息量；
+     · 拼过的显示"k 段合并"，没拼的不显示（1 段合并是废话）。
+   ⚠️ 别把 source 加回来（test_agent_plumbing.py 第 9 节钉着这一条）。
+   ============================================================================ #}
+{% if chunks %}
+<!-- .sources-sec 这个类名是给 .bubble 的 flex order 认的（见 index.html 的 .sec 排序） -->
+<div class="sec sources-sec">
+    {# ★ read_document（精读）回来的那一份带着 kind="doc" —— 它**不是检索的产物**，
+       所以标题和"相关度"两处都得换说法，否则是拿一个 BM25 分冒充精排分（两种分不可比）。
+       一批里要么全是检索的、要么全是精读的（read_document 一次只发一份），
+       所以只看第一份就够了 —— 比 selectattr 那种写法稳得多。
+       ⚠️ chunks[0].kind 在**没有**这个键时是 Jinja 的 Undefined，
+          `Undefined == "doc"` 是 False（不会像 `>` 那样抛异常），所以老路径一字不变。 #}
+    {% if chunks[0].kind == "doc" %}
+    <h3>📖 精读的全文（{{chunks|length}} 份）</h3>
+    {% else %}
+    <h3>🔍 检索到的资料（{{chunks|length}} 份）</h3>
+    {% endif %}
+    <!-- 2026-09-19 聊天布局：**默认全折叠**（原来前两条默认展开，一屏全是资料正文）。
+         要看哪份点哪份。 -->
+    {% for item in chunks %}
+    <details class="chunk">
+        <summary>
+            {% if item.kind == "doc" %}
+            <span class="score-tag">📖 全篇</span>
+            {% else %}
+            <span class="score-tag">相关度 {{item.score}}</span>
+            {% endif %}
+            {% if item.n_merged > 1 %}<span class="merge-tag">｜{{item.n_merged}} 段合并</span>{% endif %}
+            <span class="source-tag">｜出自问题：{{item.title}}</span>
+        </summary>
+        <p class="chunk-text">{{item.text}}</p>
+    </details>
+    {% endfor %}
+</div>
+{% endif %}

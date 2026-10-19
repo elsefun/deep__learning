@@ -1,0 +1,117 @@
+# ============================================
+# Git 忽略规则 —— 想改哪些别提交，就编辑这个文件
+# 规则写法：# 开头是注释；目录加 /；* 是通配符
+# 如果某个文件你其实想提交却被忽略了：
+#   方法A：把对应那行删掉  方法B：git add -f 文件
+# ============================================
+
+# --- IDE / 系统 ---
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+
+# --- Python 缓存 ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# --- Python 虚拟环境（整个 venv 千万别提交） ---
+venv/
+.venv/
+
+# --- 模型权重 / 二进制大文件（一律忽略） ---
+*.pth
+*.onnx
+*.pt
+*.bin
+*.npz
+*.safetensors
+*.msgpack
+*.h5
+
+# --- 图片（大多是跑出来的图/素材，忽略） ---
+*.jpg
+*.jpeg
+*.png
+*.gif
+
+# --- 整目录：本地下载的大模型（体积巨大，删了能重新下） ---
+NLP/qianyixuexi/PretrainedModel/
+NLP/lianshuo/qwen2*/
+Ocean_chat/Qwen2.5-1.5b-Instruct/
+Ocean_chat/Qwen2.5-3b-Instruct/
+Ocean_chat/bge-small-zh-v1.5/
+Ocean_chat/huggingface_cache/
+NLP/lianshuo/model/
+NLP/lianshuo/my_wiki_vocab/
+NLP/lianshuo/data/
+NLP/qianyixuexi/model/
+NLP/model/
+NLP/fasttext_study/model/
+NLP/runs/
+yueqian_yolo/coco128/
+Ocean_chat/__pycache__/
+
+# --- 训练/实验数据（大、可再生） ---
+data/cifar-10-batches-py/
+Facedemo/data/
+Facedemo/fer2013/
+mlp_cnn_rnn/data/
+
+# --- 输出产物 / 运行结果 ---
+runs/
+facedemo_work/
+predictions.csv
+training_curve.png
+test_predictions.png
+NLP/qianyixuexi/verify_out.txt
+NLP/qianyixuexi/verify_result.txt
+Ocean_chat/milvus_lite.db
+# 每轮问答的落盘日志（turns.jsonl）：会越滚越大，且含用户提问原文，不进仓库
+Ocean_chat/logs/
+
+# --- 大体积语料/数据集目录（下载或生成，不是自己写的代码，忽略整目录） ---
+# 特例：NLP/data 里 userdict.txt 是用户自己维护的 jieba 词典，放行
+Ocean_chat/data/
+NLP/data/*
+!NLP/data/userdict.txt
+NLP/qianyixuexi/data/
+NLP/fasttext_study/fasttext_data/
+
+# 测试残留的临时向量库（probe 脚本建的，没被任何代码引用）
+Ocean_chat/_test_multi_vec.db/
+milvus_lite.db/
+
+# --- pip --target 装进项目根目录的散件（不是本项目的代码） ---
+lxml/
+lxml-*.dist-info/
+python_docx-*.dist-info/
+typing_extensions*.py
+typing_extensions-*.dist-info/
+docx/
+
+# --- 简历与临时产物 ---
+个人简历*.docx
+简历_*.docx
+新建简历*.docx
+新建简历*.pdf
+~$*.docx
+_resume_tmp/
+generate_resume*.py
+generate_clean_resume.py
+adjust_font.py
+check_template.py
+modify_template*.py
+
+# --- 本地缓存 ---
+NLP/lianshuo/hf_cache/
+
+# --- ★ 含真实密钥的独立项目，绝不提交 ---
+mall_ai_agent/
+.env
+*.env
+
+# --- ★ 按用户要求不公开的文件 ---
+Ocean_chat/engines/Ocean_RAG_online.py
