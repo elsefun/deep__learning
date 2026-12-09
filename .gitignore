@@ -137,3 +137,6 @@ Ocean_chat/engines/hadoop_vm/sql/*.bak
 # 训练日志 / 导出文档（大且含本机信息）
 NLP/lianshuo/pack_full.log
 Ocean_chat/docs/*.docx
+
+# --- 个人练习稿，不进公开仓库 ---
+Ocean_chat/自己写/
