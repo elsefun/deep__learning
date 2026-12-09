@@ -51,7 +51,7 @@ model = AutoModelForCausalLM.from_pretrained(
 
 model.to(device)
 
-def chat_prompt(prompt, history_msgs, memories="", profile=""):
+def chat_prompt(prompt, history_msgs, memories="", profile="", files=""):
     """普通聊天的消息组装（与云端版同款 system 规则：直接答，不套 JSON 壳）。
 
     ★ 2026-09-19 拆掉 JSON 信封。原 system 是"只能输出一个合法JSON，必须带
@@ -69,6 +69,7 @@ def chat_prompt(prompt, history_msgs, memories="", profile=""):
         依据历史信息回答用户的问题。
         {_profile_block(profile)}
         {_memory_block(memories)}
+        {_files_block(files)}
         直接输出回答正文：纯文本，不要输出 JSON，不要输出解释、思考过程或开场白，也不要写 markdown 代码块。
         """)
     }
@@ -146,7 +147,23 @@ def _profile_block(profile: str) -> str:
             + profile.replace("\n", "\n    ") + "\n")
 
 
-def rag_prompt(prompt, rag_context, history_msgs=None, analysis="", memories="", profile=""):
+def _files_block(files: str) -> str:
+    """把「用户上传的文件」卡片拼成一段。空 → 空串，跟前面几个 block 同款。
+
+    位置在记忆**之后**、参考资料**之前**：文件是用户自己递来的**事实**，
+    比"记忆"和"画像"硬（那两样可能过时），但它**不是**知识库资料 ——
+    所以单独成块，不并进"参考资料"，否则模型会拿文件内容去引用「资料1」。
+
+    ⚠️ 与另一个引擎的同名函数必须**逐字一致**（test_agent_plumbing 有漂移守卫）。
+    """
+    if not files:
+        return ""
+    return ("\n    用户这次上传的文件（这是【用户自己提供的数据】，是事实来源，"
+            "回答关于它的问题时以它为准；它不是知识库资料，不要称它为「资料」）：\n    "
+            + files.replace("\n", "\n    ") + "\n")
+
+
+def rag_prompt(prompt, rag_context, history_msgs=None, analysis="", memories="", profile="", files=""):
     # 3.构造prompt（沿用你RAG第二轮的system提示）
     # 历史也一起带上：以前这个函数压根不收历史，于是出现"路由看得懂追问、
     # 生成回答却看不懂"的两套上下文 —— 追问"那它的深度呢"就答偏。
@@ -185,6 +202,7 @@ def rag_prompt(prompt, rag_context, history_msgs=None, analysis="", memories="",
     {_intent_block(analysis)}
     {_profile_block(profile)}
     {_memory_block(memories)}
+    {_files_block(files)}
     参考资料：
     {rc}
     直接输出回答正文：纯文本，不要套 JSON，不要 markdown 代码块，不要写"回答："这种前缀。

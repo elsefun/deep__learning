@@ -335,7 +335,10 @@ print("\n=== 9. ★ E3 的纪律：读只有一处出口 ===")
 #    而且散出去的那一份多半**绕过了阈值**（= 什么记忆都往 prompt 里塞）。
 #    ★ 用 AST 而不是正则：正则只能看"出现过没有"，分不出**调用点在哪个函数里** ——
 #      而这里要钉的恰恰是"在哪个函数里"。
-_main_src = (BASE / "main_web.py").read_text(encoding="utf-8")
+# ★ 2026-12 重构：记忆的读写实现搬到了 app/services/memory.py，
+#   所以这里扫"整个源码树"，而不是只扫 main_web.py。
+_SRC_PATHS = [BASE / "main_web.py"] + sorted((BASE / "app").rglob("*.py"))
+_main_src = "\n".join(p.read_text(encoding="utf-8") for p in _SRC_PATHS if p.exists())
 
 
 def _mem_calls(src):
@@ -362,7 +365,7 @@ _attrs = sorted({a for a, _, _ in _calls})
 #    放宽：白名单多了 `list`。画像抽取（_extract_profile）要把**已有的长期记忆**
 #    喂进提示词，防它把同一件事又抽一遍记进画像（用户选定的「记忆让路」方向）。
 #    那条路要的是"全部记忆"，而 recall 只给"跟这句话最相关的几条" —— 拿不到全部。
-check("★ main_web.py 只对 memories 调 append（写）/ recall（读）/ list（喂抽取器）三种",
+check("★ 全部源码里，对 memories 只调 append（写）/ recall（读）/ list（喂抽取器）三种",
       _attrs == ["append", "list", "recall"], _attrs)
 _recall_spots = [(fn, ln) for a, fn, ln in _calls if a == "recall"]
 # ★ 先确认"确实有一处" —— 否则哪天有人把 recall 整个删掉，下面那条 all() 会**空集合为真**，
@@ -384,9 +387,15 @@ check("★★ memories.list 只准出现在 _extract_profile 里"
       all(fn == "_extract_profile" for fn, _ in _list_spots), _list_spots)
 check("★ 没有 history / search / take / get 这类绕开阈值的读法混进来",
       not any(a in {"history", "search", "take", "get"} for a in _attrs), _attrs)
-_imports = [l for l in _main_src.splitlines()
-            if l.strip().startswith(("import memory_store", "from core import memory_store"))]
-check("★ memory_store 只被 import 了一次（两份实现必然漂移）", len(_imports) == 1, _imports)
+def _imports_memory_store(line):
+    t = line.strip()
+    return t.startswith(("import ", "from ")) and "memory_store" in t
+
+_import_files = sorted({p.name for p in _SRC_PATHS if p.exists()
+                        and any(_imports_memory_store(l)
+                                for l in p.read_text(encoding="utf-8").splitlines())})
+check("★ memory_store 只在共享层被 import（runtime + 记忆服务），没有第三处",
+      _import_files == ["memory.py", "runtime.py"], _import_files)
 
 # ★ F：memory_context 里必须**真的**接了「记忆让路」那一步，而且只接在这一处。
 #   为什么值得一条 AST 断言：漏接不会报错、不会崩溃，症状是"同一句话在 system 提示词里
@@ -570,7 +579,7 @@ check("编码器抛错 → []（这一轮不召回记忆，但不许炸穿）",
 
 # ============================================================
 print("\n=== 12. memory_context：唯一读取出口的行为 ===")
-# 用真身跑：把 main_web.py 里那个函数 AST 抠出来，喂一个假命名空间
+# 用真身跑：把 app/services/memory.py 里那个函数 AST 抠出来，喂一个假命名空间
 # （memories / _mem_encode / applog 都换替身 —— 真身要连模型和 Milvus）。
 class _FakeMemories:
     def __init__(self, hits=None, boom=False):
@@ -629,7 +638,7 @@ def _ctx(hits=None, boom=False, pkeys=None, pboom=False):
     _m, _l = _FakeMemories(hits, boom), _SpyLog()
     ns = {"memories": _m, "applog": _l, "_mem_encode": (lambda texts: None),
           "memory_store": memory_store, "profiles": _FakeProfiles(pkeys, pboom)}
-    _extract_fn(BASE / "main_web.py", "memory_context", ns, "_drop_profile_overlap")
+    _extract_fn(BASE / "app" / "services" / "memory.py", "memory_context", ns, "_drop_profile_overlap")
     return ns["memory_context"], _m, _l
 
 

@@ -282,7 +282,8 @@ body.welcome .newchat-form { margin-top: 22px; }
 .bubble > .think-block  { order: 1; }
 .bubble > .route-block  { order: 2; }
 .bubble > .sources-sec  { order: 3; }
-.bubble > .qa-block     { order: 4; }
+.bubble > .chart-sec    { order: 4; }
+.bubble > .qa-block     { order: 5; }
 /* 以后谁再往里加一段，**记得也给它一个 order** —— 不写 order 的默认是 0，
    会跑到最前面去。 */
 
@@ -784,6 +785,171 @@ body.welcome .newchat-form { margin-top: 22px; }
     .sess-btn { top: 8px; left: 8px; width: 34px; height: 34px; line-height: 34px; }
     .prof-btn { top: 8px; right: 8px; width: 34px; height: 34px; line-height: 34px; }
 }
+
+/* ==================== 数据全景 · 一键出图（2026-11-30） ==================== */
+.chart-btn {
+    position: fixed; top: 64px; right: 14px; z-index: 20;
+    width: 40px; height: 40px; line-height: 40px; text-align: center;
+    font-size: 17px; color: rgba(230,246,255,.9); cursor: pointer;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,.28);
+    background: rgba(12,44,80,.34); backdrop-filter: blur(10px);
+    user-select: none; transition: background .18s, border-color .18s;
+}
+.chart-btn:hover { background: rgba(255,255,255,.16); border-color: rgba(160,215,255,.6); }
+.chart-scrim {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(3,20,40,.42); backdrop-filter: blur(2px);
+    opacity: 0; visibility: hidden; transition: opacity .22s, visibility .22s;
+    cursor: pointer;
+}
+.chart-drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 31;
+    width: min(96vw, 1180px);
+    display: flex; flex-direction: column;
+    background: linear-gradient(195deg, rgba(9,38,72,.90), rgba(4,22,46,.94));
+    border-left: 1px solid rgba(140,200,255,.22);
+    box-shadow: -12px 0 40px rgba(2,16,34,.5);
+    backdrop-filter: blur(18px) saturate(1.15);
+    transform: translateX(100%);
+    transition: transform .26s cubic-bezier(.4,0,.2,1);
+}
+#chartToggle:checked ~ .chart-scrim  { opacity: 1; visibility: visible; }
+#chartToggle:checked ~ .chart-drawer { transform: translateX(0); }
+.chart-head {
+    flex: none; display: flex; align-items: baseline; gap: 10px;
+    padding: 14px 18px 10px; border-bottom: 1px solid rgba(140,200,255,.18);
+}
+.chart-head-title { font-size: 15px; letter-spacing: 2px; color: #e6f4ff; }
+.chart-head-sub { flex: 1; font-size: 11px; color: rgba(170,206,236,.6); }
+.chart-refresh {
+    font-family: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer;
+    border-radius: 8px; border: 1px solid rgba(160,215,255,.35);
+    background: rgba(90,160,220,.16); color: #dff1ff;
+}
+.chart-refresh:hover { background: rgba(90,160,220,.28); }
+.chart-body {
+    flex: 1; overflow: auto; padding: 14px 18px 22px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px; align-content: start;
+}
+.chart-card {
+    min-width: 0; padding: 10px 12px 8px; border-radius: 14px;
+    background: rgba(10,40,72,.42); border: 1px solid rgba(140,200,255,.16);
+}
+.chart-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.chart-card-title { font-size: 14px; font-weight: 600; color: #dff1ff; }
+.chart-card-sub { font-size: 11px; color: rgba(170,206,236,.62); }
+.chart-canvas { width: 100%; height: 320px; }
+.chart-note { margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: rgba(170,206,236,.55); }
+.chart-kpi-row {
+    grid-column: 1 / -1; display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+}
+.chart-kpi {
+    padding: 10px 12px; border-radius: 12px;
+    background: rgba(90,160,220,.12); border: 1px solid rgba(90,160,220,.22);
+}
+.chart-kpi-val { font-size: 18px; color: #dff1ff; }
+.chart-kpi-label { margin-top: 2px; font-size: 11px; color: rgba(170,206,236,.65); }
+.chart-empty { grid-column: 1 / -1; margin: 18px 0; font-size: 12.5px; color: rgba(190,214,238,.7); }
+.chart-empty.err { color: #ffb4b4; }
+.chart-card.err { border-color: rgba(255,140,140,.35); }
+.chart-foot { flex: none; padding: 0 18px 10px; font-size: 10.5px; color: rgba(170,206,236,.5); }
+/* 聊天里的内嵌图：不套抽屉那层玻璃卡，直接贴在气泡里 */
+.chart-card.inline { background: transparent; border: none; padding: 0; }
+@media (max-width: 860px) {
+    .chart-body { grid-template-columns: 1fr; }
+    .chart-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==================== 大数据任务：上传后状态 / 结果（2026-12-01） ==================== */
+.bd-jobs { display:flex; flex-direction:column; gap:7px; padding:2px 2px 8px;
+           max-height:190px; overflow:auto; }
+.bd-jobs[hidden] { display:none; }
+.bd-job {
+    padding:8px 10px; border-radius:10px; font-size:12px;
+    background:rgba(12,44,80,.34); border:1px solid rgba(120,190,255,.25);
+}
+.bd-job-head { display:flex; align-items:center; gap:8px; }
+.bd-job-name { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis;
+               white-space:nowrap; color:#dff1ff; }
+.bd-pill { flex:none; padding:1px 8px; border-radius:999px; font-size:10.5px;
+           color:rgba(170,206,236,.75); background:rgba(255,255,255,.05);
+           border:1px solid rgba(140,200,255,.18); }
+.bd-pill.running { color:#9fd0ff; background:rgba(90,160,220,.18);
+                   border-color:rgba(120,200,255,.4); }
+.bd-pill.done { color:#8fe3b0; background:rgba(70,180,130,.14);
+                border-color:rgba(90,210,150,.32); }
+.bd-pill.failed { color:#ffb4b4; background:rgba(220,90,90,.14);
+                  border-color:rgba(255,140,140,.34); }
+.bd-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+            gap:5px; margin-top:7px; }
+.bd-step { padding:4px 6px; border-radius:6px; text-align:center; font-size:10.5px;
+           color:rgba(170,206,236,.55); background:rgba(255,255,255,.03);
+           border:1px solid rgba(140,200,255,.10); }
+.bd-step.done { color:#9fe0c0; background:rgba(70,180,130,.14);
+                border-color:rgba(90,210,150,.3); }
+.bd-step.active { color:#bfe4ff; background:rgba(90,160,220,.2);
+                  border-color:rgba(120,200,255,.45); }
+.bd-step.fail { color:#ffb4b4; background:rgba(220,90,90,.14);
+                border-color:rgba(255,140,140,.34); }
+.bd-job-meta { margin-top:5px; font-size:10.5px; color:rgba(170,206,236,.6);
+               line-height:1.5; }
+.bd-job-err { color:#ffb4b4; }
+.bd-open { margin-top:6px; font-family:inherit; font-size:11px; padding:3px 10px;
+           cursor:pointer; border-radius:7px; border:1px solid rgba(160,215,255,.35);
+           background:rgba(90,160,220,.16); color:#dff1ff; }
+.bd-open:hover { background:rgba(90,160,220,.28); }
+.bd-modal { position:fixed; inset:0; z-index:40; display:flex; align-items:center;
+            justify-content:center; padding:16px; background:rgba(3,20,40,.62);
+            backdrop-filter:blur(3px); }
+.bd-modal[hidden] { display:none; }
+.bd-modal-card { width:min(96vw,1120px); max-height:90vh; overflow:auto;
+                 border-radius:16px; border:1px solid rgba(140,200,255,.22);
+                 background:linear-gradient(195deg, rgba(9,38,72,.96), rgba(4,22,46,.98));
+                 box-shadow:0 20px 60px rgba(2,16,34,.6); }
+.bd-modal-head { position:sticky; top:0; z-index:1; display:flex; align-items:flex-start;
+                 gap:12px; padding:14px 18px; border-bottom:1px solid rgba(140,200,255,.18);
+                 background:rgba(9,38,72,.92); backdrop-filter:blur(10px); }
+.bd-modal-title { font-size:15px; color:#e6f4ff; }
+.bd-modal-sub { margin-top:3px; font-size:11px; color:rgba(170,206,236,.6); }
+.bd-close { margin-left:auto; width:30px; height:30px; line-height:28px; text-align:center;
+            font-family:inherit; font-size:18px; cursor:pointer; border-radius:8px;
+            border:1px solid rgba(160,215,255,.3); background:rgba(90,160,220,.14);
+            color:#dff1ff; }
+.bd-close:hover { background:rgba(90,160,220,.26); }
+.bd-modal-body { padding:14px 18px 20px; }
+.bd-section-title { margin:16px 0 8px; font-size:12px; letter-spacing:1px;
+                    color:#cfe7ff; }
+.bd-table-wrap { overflow:auto; }
+.bd-table { width:100%; border-collapse:collapse; font-size:11.5px; }
+.bd-table th, .bd-table td { padding:5px 7px; border-bottom:1px solid rgba(140,200,255,.12);
+                             text-align:left; }
+.bd-table th { color:rgba(170,206,236,.7); font-weight:500; }
+.bd-table td { color:#dff1ff; white-space:nowrap; }
+.bd-chart-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.bd-chart { width:100%; height:300px; }
+@media (max-width:860px) {
+    .bd-chart-grid { grid-template-columns:1fr; }
+    .bd-steps { grid-template-columns:repeat(2,1fr); }
+}
+
+/* ==================== 上传文件（2026-11-30） ==================== */
+.file-chips { display:none; flex-wrap:wrap; gap:6px; padding:2px 2px 8px; }
+.file-chips.on { display:flex; }
+.file-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%;
+             padding:4px 8px; border-radius:8px; font-size:12px;
+             background:rgba(90,160,220,.14); border:1px solid rgba(90,160,220,.35); }
+.file-chip .fname { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-chip .fmeta { opacity:.6; font-size:11px; }
+.file-chip .fx { cursor:pointer; opacity:.55; padding:0 2px; }
+.file-chip .fx:hover { opacity:1; }
+.file-chip.err { background:rgba(220,90,90,.14); border-color:rgba(220,90,90,.4); }
+.attach-btn { background:none; border:none; cursor:pointer; font-size:17px; line-height:1;
+              padding:4px 6px; border-radius:6px; opacity:.65; }
+.attach-btn:hover { opacity:1; background:rgba(127,127,127,.12); }
+.composer .chat-card.dragging { outline:2px dashed rgba(90,160,220,.6); outline-offset:-4px; }
+
 </style>
 </head>
 {# ★ body.welcome = "欢迎页"态：粒子「海洋」是大图、标题居中、两行小字都在。
@@ -887,6 +1053,43 @@ body.welcome .newchat-form { margin-top: 22px; }
     <div class="prof-foot" title="{{ uid_full }}">uid {{ uid_short }}</div>
 </aside>
 
+
+<!-- ============================================================
+     数据全景 · 一键出图（2026-11-30）
+     ★ 跟会话抽屉 / 画像面板同一套零 JS 开关：checkbox + label + ~。
+     ★ DOM 顺序是硬约束：#chartToggle 必须排在 .chart-scrim / .chart-drawer 之前，
+       否则 ~ 选不到自己的遮罩（同上面 #profToggle 那条注释）。
+     ★ 按钮在右上角画像下面（top:64px）：三层浮层靠 z-index 互斥，不需要 JS 协调。
+     ============================================================ -->
+<input type="checkbox" id="chartToggle" hidden>
+<label for="chartToggle" class="chart-scrim" aria-hidden="true"></label>
+<label for="chartToggle" class="chart-btn" title="一键出图：把 ADS 层的指标全画出来">📊</label>
+<aside class="chart-drawer" aria-label="数据全景">
+    <div class="chart-head">
+        <span class="chart-head-title">数据全景</span>
+        <span class="chart-head-sub">ADS 层 · hadoop1 MySQL · 7 张图</span>
+        <button type="button" class="chart-refresh" id="chartRefresh">刷新</button>
+    </div>
+    <div class="chart-body" id="chartGrid">
+        <p class="chart-empty">打开后自动取数。</p>
+    </div>
+    <div class="chart-foot" id="chartFoot"></div>
+</aside>
+
+<!-- 大数据任务结果：点击上传后的「查看结果」打开 -->
+<div class="bd-modal" id="bdModal" hidden>
+    <div class="bd-modal-card" role="dialog" aria-modal="true" aria-label="数据集结果">
+        <div class="bd-modal-head">
+            <div>
+                <div class="bd-modal-title" id="bdModalTitle">数据集结果</div>
+                <div class="bd-modal-sub" id="bdModalSub"></div>
+            </div>
+            <button type="button" class="bd-close" id="bdClose" title="关闭">×</button>
+        </div>
+        <div class="bd-modal-body" id="bdModalBody"></div>
+    </div>
+</div>
+
 <div class="content-layer">
 
     <!-- ============ Hero：粒子图标区（两态，见 CSS 的 .hero） ============
@@ -960,6 +1163,7 @@ body.welcome .newchat-form { margin-top: 22px; }
 
                     {% include "_frag_route.html" %}
                     {% include "_frag_sources.html" %}
+                    {% include "_frag_chart.html" %}
                     {% include "_frag_answer.html" %}
                 </div></div>
             </div>
@@ -993,8 +1197,15 @@ body.welcome .newchat-form { margin-top: 22px; }
                      勾选框自己【不会】提交"未勾选"这个状态 —— 不勾时浏览器什么都不发，
                      后端就分不清"关闭"和"没这个字段"了。所以由 JS 显式带一个值过来。 -->
                 <input type="hidden" name="deep_think" id="thinkInput" value="0">
+                <div class="bd-jobs" id="bdJobs" hidden></div>
+                <div class="file-chips" id="fileChips"></div>
                 <textarea name="question" id="qInput" placeholder="输入一个海洋问题，比如：温跃层一般出现在多深？"></textarea>
                 <div class="form-foot">
+                    <!-- 上传：文件在场是**确定事实**，不是工具路由的判断题。
+                         传上来后端立刻解析，每一轮无条件注入；模型只负责读，没得选。 -->
+                    <button type="button" class="attach-btn" id="attachBtn"
+                            title="上传文件（CSV / TSV / JSON / PDF / Word / NetCDF，单个 ≤ 50MB）">📎</button>
+                    <input type="file" id="fileInput" multiple style="display:none">
                     <!-- checked = 首次访问的默认值（想默认关掉就把 checked 删了）；
                          之后每次进来都由 JS 从 localStorage 恢复上次的选择 -->
                     <label class="think-toggle" for="thinkSwitch"
@@ -1016,6 +1227,7 @@ body.welcome .newchat-form { margin-top: 22px; }
     </div>
 </div>
 
+<script src="/static/echarts.min.js"></script>
 <script>
 /* =====================================================================
  *  一、你能调的参数（都在这）
@@ -1808,6 +2020,13 @@ function streamAnswer() {
                     t.routeSec = addCard(ev.html);
                 } else if (ev.type === "sources") {
                     addCard(ev.html);
+                } else if (ev.type === "chart") {
+                    // 图卡是"骨架"：先插进 DOM，再由 initInline 取 option 并 setOption
+                    //（顺序反了就是宽度 0 的空白画布）。
+                    var chartSec = addCard(ev.html);
+                    if (chartSec && window.OceanCharts) {
+                        window.OceanCharts.initInline(chartSec);
+                    }
                 } else if (ev.type === "timings") {
                     // ⚠️ 只补进**这一轮**的工具段。全局 getElementById("routeTimings")
                     //    会补到上一轮那段上（累积模式下页面上还留着）。
@@ -1949,6 +2168,810 @@ form.addEventListener("submit", function (ev) {
     var raf = window.requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
     raf(function () { toBottom(true); });
 })();
+/* =====================================================================
+ *  十、上传文件（2026-11-30）
+ *
+ *  为什么前端不判断"要不要读文件"：那件事在服务端做，而且是无条件的。
+ *  这里只负责三件明确的事 —— 传上去、把服务端返回的卡片画出来、刷新后恢复。
+ *
+ *  ⚠️ 这个文件是 Jinja 模板：JS 注释里不许出现那两对块标签（见第 16 行那条老坑）。
+ * ===================================================================== */
+(function () {
+    var input = document.getElementById("fileInput");
+    var btn = document.getElementById("attachBtn");
+    var box = document.getElementById("fileChips");
+    if (!input || !btn || !box) return;
+    // 测试用的假 DOM 里 fetch 是 null（真浏览器里是函数）。这一条既是护栏也是
+    // 一句说明：这个模块的全部价值都在网络上，没有 fetch 就什么都不做。
+    if (typeof fetch !== "function") return;
+
+    function human(n) {
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+    }
+
+    function metaOf(f) {
+        var s = "";
+        if (f.kind === "table" && f.rows) s = f.rows + " 行 × " + f.cols + " 列";
+        else if (f.kind === "netcdf") s = "NetCDF";
+        else s = f.kind || "";
+        if (f.csv) s += f.csv_files > 1 ? " · CSV×" + f.csv_files : " · CSV";
+        return s;
+    }
+
+    function removeChip(el) {
+        var id = el.getAttribute("data-id");
+        el.remove();
+        if (!box.children.length) box.classList.remove("on");
+        if (!id) return;
+        var body = new URLSearchParams();
+        body.set("file_id", id);
+        fetch("/upload/delete", { method: "POST", body: body }).catch(function () {});
+    }
+
+    function addChip(f) {
+        var el = document.createElement("span");
+        el.className = "file-chip";
+        el.setAttribute("data-id", f.file_id || "");
+
+        var name = document.createElement("span");
+        name.className = "fname";
+        name.textContent = f.name || "文件";
+
+        var m = document.createElement("span");
+        m.className = "fmeta";
+        m.textContent = metaOf(f) + " · " + human(f.size || 0);
+
+        var x = document.createElement("span");
+        x.className = "fx";
+        x.textContent = "×";
+        x.title = "移除这个文件";
+        x.onclick = function () { removeChip(el); };
+
+        el.appendChild(name);
+        el.appendChild(m);
+        el.appendChild(x);
+        box.appendChild(el);
+        box.classList.add("on");
+    }
+
+    function errChip(msg) {
+        var el = document.createElement("span");
+        el.className = "file-chip err";
+        el.textContent = "上传失败：" + msg;
+        box.appendChild(el);
+        box.classList.add("on");
+        setTimeout(function () {
+            el.remove();
+            if (!box.children.length) box.classList.remove("on");
+        }, 8000);
+    }
+
+    function upload(file) {
+        var fd = new FormData();
+        fd.append("file", file, file.name);
+        fetch("/upload", { method: "POST", body: fd })
+            .then(function (r) {
+                return r.json().catch(function () {
+                    return { ok: false, error: "服务端返回了非 JSON（HTTP " + r.status + "）" };
+                });
+            })
+            .then(function (d) {
+                if (!d || !d.ok) {
+                    errChip((d && d.error) || "未知错误");
+                    return;
+                }
+                addChip(d);
+                try {
+                    document.dispatchEvent(new CustomEvent("ocean:upload", { detail: d }));
+                } catch (e) { }
+            })
+            .catch(function (e) {
+                errChip(String((e && e.message) || e));
+            });
+    }
+
+    btn.addEventListener("click", function () { input.click(); });
+    input.addEventListener("change", function () {
+        for (var i = 0; i < input.files.length; i++) upload(input.files[i]);
+        input.value = "";
+    });
+
+    var card = document.querySelector(".composer .chat-card") || box.parentNode;
+    ["dragenter", "dragover"].forEach(function (ev) {
+        card.addEventListener(ev, function (e) {
+            e.preventDefault();
+            card.classList.add("dragging");
+        });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+        card.addEventListener(ev, function (e) {
+            e.preventDefault();
+            card.classList.remove("dragging");
+        });
+    });
+    card.addEventListener("drop", function (e) {
+        if (!e.dataTransfer || !e.dataTransfer.files) return;
+        for (var i = 0; i < e.dataTransfer.files.length; i++) upload(e.dataTransfer.files[i]);
+    });
+
+    // 服务端才是真源：刷新之后把这一段会话的文件卡恢复出来
+    fetch("/upload/list")
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (d && d.ok) {
+                (d.files || []).forEach(addChip);
+                try {
+                    document.dispatchEvent(new CustomEvent("ocean:uploads", { detail: d }));
+                } catch (e) { }
+            }
+        })
+        .catch(function () {});
+})();
+
+
+/* =====================================================================
+ *  十六、数据全景：一键出图（2026-11-30）
+ *
+ *  为什么 option 不写进页面、而是先插骨架再请求：
+ *    ECharts 必须在元素**已经进 DOM 且有宽高**之后 init，否则画出来是空白。
+ *    所以流程固定成：插骨架 → 请求 /charts/one → setOption。
+ *
+ *  三条入口共用同一套 mount：
+ *    ① 右上角 📊 抽屉 → /charts/all（一次 7 张）
+ *    ② 聊天里模型调 chart_metric → 流式 chart 事件带骨架 → initInline()
+ *    ③ 整页提交那条路 → 模板 include 出来的骨架 → 页面加载时 initInline()
+ * ===================================================================== */
+(function () {
+    var toggle = document.getElementById("chartToggle");
+    if (!toggle) return;
+    var grid = document.getElementById("chartGrid");
+    var foot = document.getElementById("chartFoot");
+    var refreshBtn = document.getElementById("chartRefresh");
+    var loaded = false, loading = false;
+    var mounted = [];
+
+    function esc(s) {
+        return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function mount(el, option) {
+        if (!el) return null;
+        if (typeof echarts === "undefined") {
+            el.innerHTML = '<div class="chart-empty err">图表库没加载出来：' +
+                'web/static/echarts.min.js 缺失或没挂到 /static。</div>';
+            return null;
+        }
+        var inst = echarts.init(el, null, { renderer: "canvas" });
+        inst.setOption(option, true);
+        mounted.push(inst);
+        return inst;
+    }
+
+    function resizeAll() {
+        for (var i = 0; i < mounted.length; i++) {
+            try { mounted[i].resize(); } catch (e) { }
+        }
+    }
+
+    function makeCard(chart) {
+        var root = document.createElement("div");
+        root.className = "chart-card";
+        var head = document.createElement("div");
+        head.className = "chart-card-head";
+        head.innerHTML = '<span class="chart-card-title">' + esc(chart.title) +
+                         '</span><span class="chart-card-sub">' + esc(chart.subtitle) + '</span>';
+        var canvas = document.createElement("div");
+        canvas.className = "chart-canvas";
+        canvas.style.height = (chart.height || 320) + "px";
+        var note = document.createElement("p");
+        note.className = "chart-note";
+        note.textContent = chart.note || "";
+        root.appendChild(head);
+        root.appendChild(canvas);
+        root.appendChild(note);
+        return { root: root, canvas: canvas };
+    }
+
+    function loadAll(force) {
+        if (loading) return;
+        if (loaded && !force) return;
+        loading = true;
+        grid.innerHTML = '<p class="chart-empty">正在从 hadoop1 取数……</p>';
+        foot.textContent = "";
+        fetch("/charts/all" + (force ? "?refresh=1" : ""), { cache: "no-store" })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d || !d.ok) throw new Error((d && d.error) || "取数失败");
+                grid.innerHTML = "";
+                if (d.kpis && d.kpis.length) {
+                    var row = document.createElement("div");
+                    row.className = "chart-kpi-row";
+                    for (var i = 0; i < d.kpis.length; i++) {
+                        var k = d.kpis[i];
+                        var box = document.createElement("div");
+                        box.className = "chart-kpi";
+                        box.innerHTML = '<div class="chart-kpi-val">' + esc(k.value) +
+                                        '</div><div class="chart-kpi-label">' + esc(k.label) + '</div>';
+                        row.appendChild(box);
+                    }
+                    grid.appendChild(row);
+                }
+                var made = [];
+                (d.charts || []).forEach(function (c) {
+                    var b = makeCard(c);
+                    grid.appendChild(b.root);
+                    made.push({ canvas: b.canvas, option: c.option });
+                });
+                // ★ 先全部插进 DOM，再统一 init —— 顺序反了就是一堆宽度 0 的空白图。
+                made.forEach(function (m) { mount(m.canvas, m.option); });
+                (d.errors || []).forEach(function (e) {
+                    var box = document.createElement("div");
+                    box.className = "chart-card err";
+                    box.innerHTML = '<div class="chart-card-title">' + esc(e.title) +
+                                    '</div><p class="chart-empty err">' + esc(e.error) + '</p>';
+                    grid.appendChild(box);
+                });
+                loaded = true;
+                foot.textContent = "数据源 " + d.source + " ｜ 生成于 " + d.generated_at +
+                                   " ｜ 耗时 " + d.elapsed_ms + " ms";
+            })
+            .catch(function (e) {
+                grid.innerHTML = '<p class="chart-empty err">出图失败：' +
+                    esc(e && e.message ? e.message : e) + '</p>';
+            })
+            .then(function () { loading = false; });
+    }
+
+    function initInline(scope) {
+        var root = scope || document;
+        // ★ 能力保护：initInline 既可能收到 document，也可能收到一张刚插进 DOM 的卡。
+        //   两者都该有 querySelectorAll；没有就安静退出（老浏览器 / 测试夹具）。
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        var nodes = root.querySelectorAll("[data-chart-metric]");
+        for (var i = 0; i < nodes.length; i++) {
+            (function (el) {
+                if (el.getAttribute("data-chart-ready") === "1") return;
+                el.setAttribute("data-chart-ready", "1");
+                var metric = el.getAttribute("data-chart-metric");
+                var card = el.parentNode;
+                var titleEl = card ? card.querySelector(".chart-card-title") : null;
+                var subEl = card ? card.querySelector(".chart-card-sub") : null;
+                var noteEl = card ? card.querySelector(".chart-note") : null;
+                fetch("/charts/one?metric=" + encodeURIComponent(metric), { cache: "no-store" })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.ok) throw new Error((d && d.error) || "取数失败");
+                        var c = d.chart;
+                        if (titleEl) titleEl.textContent = c.title;
+                        if (subEl) subEl.textContent = c.subtitle;
+                        if (noteEl) noteEl.textContent = c.note || "";
+                        el.style.height = (c.height || 320) + "px";
+                        mount(el, c.option);
+                    })
+                    .catch(function (e) {
+                        el.innerHTML = '<div class="chart-empty err">这张图没画出来：' +
+                            esc(e && e.message ? e.message : e) + '</div>';
+                    });
+            })(nodes[i]);
+        }
+    }
+
+    toggle.addEventListener("change", function () {
+        if (!toggle.checked) return;
+        loadAll(false);
+        window.setTimeout(resizeAll, 280);   // 抽屉滑完（260ms）再量一次
+    });
+    if (refreshBtn) refreshBtn.addEventListener("click", function () { loadAll(true); });
+
+    var rt = null;
+    window.addEventListener("resize", function () {
+        clearTimeout(rt);
+        rt = setTimeout(resizeAll, 180);
+    });
+
+    window.OceanCharts = { initInline: initInline, resizeAll: resizeAll };
+    initInline(document);
+})();
+
+/* =====================================================================
+ *  十七、大数据任务：上传 → 注册 → 四层 → 结果（2026-12-01）
+ *
+ *  事件来源：
+ *    · 上传成功：ocean:upload
+ *    · 刷新恢复：ocean:uploads（/upload/list 里的 bigdata brief）
+ *  状态接口：GET /bigdata/status?job_id=...
+ *  结果接口：GET /bigdata/result?dataset_id=...
+ *
+ *  轮询只认 job_id，不把 dataset_id 拼进 SQL；这和工具层的安全边界一致。
+ * ===================================================================== */
+(function () {
+    var box = document.getElementById("bdJobs");
+    var modal = document.getElementById("bdModal");
+    var modalTitle = document.getElementById("bdModalTitle");
+    var modalSub = document.getElementById("bdModalSub");
+    var modalBody = document.getElementById("bdModalBody");
+    var closeBtn = document.getElementById("bdClose");
+    if (!box || !modal || typeof fetch !== "function") return;
+
+    var RUNNING = { queued: 1, registering: 1, registered: 1,
+                    ods: 1, dwd: 1, dws: 1, ads: 1 };
+    var LABEL = { queued: "排队中", registering: "注册中", registered: "已注册",
+                  ods: "ODS 执行中", dwd: "DWD 执行中", dws: "DWS 执行中",
+                  ads: "ADS 执行中", done: "已完成", failed: "失败" };
+    var LAYERS = ["ods", "dwd", "dws", "ads"];
+    var state = {};
+    var timers = {};
+    var fails = {};
+    var resultCharts = [];
+
+    function esc(s) {
+        return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function statusOf(job) {
+        return String((job && (job.status || job.stage)) || "queued");
+    }
+
+    function isDone(job) { return statusOf(job) === "done"; }
+
+    function fmtNum(v) {
+        if (v === null || v === undefined || v === "") return "-";
+        return String(v);
+    }
+
+    function fmtRate(v) {
+        if (v === null || v === undefined || v === "") return "-";
+        var n = Number(v);
+        return isNaN(n) ? "-" : (n * 100).toFixed(2) + "%";
+    }
+
+    function num0(v) {
+        var n = Number(v);
+        return isNaN(n) ? 0 : n;
+    }
+
+    function stopTimer(id) {
+        if (timers[id]) {
+            clearInterval(timers[id]);
+            delete timers[id];
+        }
+    }
+
+    function schedule(id) {
+        if (timers[id]) return;
+        timers[id] = setInterval(function () { fetchStatus(id); }, 2500);
+    }
+
+    function remember(job) {
+        if (!job || !job.job_id) return null;
+        var old = state[job.job_id] || {};
+        for (var k in job) {
+            if (Object.prototype.hasOwnProperty.call(job, k) && job[k] !== null) old[k] = job[k];
+        }
+        state[job.job_id] = old;
+        return old;
+    }
+
+    function fetchStatus(id) {
+        if (!id) return;
+        fetch("/bigdata/status?job_id=" + encodeURIComponent(id), { cache: "no-store" })
+            .then(function (r) {
+                return r.json().then(function (d) { return { http: r.status, data: d }; });
+            })
+            .then(function (x) {
+                var d = x.data;
+                if (!d || !d.ok) throw new Error((d && d.error) || ("HTTP " + x.http));
+                var job = remember(d.job || {});
+                fails[id] = 0;
+                render();
+                if (job && RUNNING[statusOf(job)]) schedule(id);
+                else stopTimer(id);
+            })
+            .catch(function (e) {
+                fails[id] = (fails[id] || 0) + 1;
+                if (fails[id] <= 3) {
+                    schedule(id);
+                    return;
+                }
+                var job = state[id] || { job_id: id };
+                job.status = "failed";
+                job.error = String((e && e.message) || e);
+                state[id] = job;
+                render();
+                stopTimer(id);
+            });
+    }
+
+    function attach(file) {
+        if (!file) return;
+        var b = file.bigdata;
+        if (!b || !b.job_id) return;
+        remember({
+            job_id: b.job_id,
+            dataset_id: b.dataset_id || "",
+            file_id: file.file_id || "",
+            name: file.name || "数据集",
+            status: b.status || "queued",
+            stage: b.stage || "",
+            message: b.message || ""
+        });
+        render();
+        fetchStatus(b.job_id);
+    }
+
+    function stepClass(job, i, st) {
+        if (st === "failed") {
+            var idxFail = Number(job.stage_index || 0);
+            if (idxFail === i + 1) return "bd-step fail";
+            return idxFail > i + 1 ? "bd-step done" : "bd-step";
+        }
+        if (st === "done") return "bd-step done";
+        var idx = Number(job.stage_index || 0);
+        if (idx > i + 1) return "bd-step done";
+        if (idx === i + 1) return "bd-step active";
+        return "bd-step";
+    }
+
+    function makeJobCard(job) {
+        var st = statusOf(job);
+        var id = job.job_id;
+        var root = document.createElement("div");
+        root.className = "bd-job";
+        root.setAttribute("data-job-id", id);
+
+        var head = document.createElement("div");
+        head.className = "bd-job-head";
+        var name = document.createElement("span");
+        name.className = "bd-job-name";
+        name.textContent = job.name || job.dataset_id || id;
+        name.title = job.dataset_id || "";
+        var pill = document.createElement("span");
+        pill.className = "bd-pill " + (RUNNING[st] ? "running" : st);
+        pill.textContent = LABEL[st] || st;
+        head.appendChild(name);
+        head.appendChild(pill);
+
+        var steps = document.createElement("div");
+        steps.className = "bd-steps";
+        for (var i = 0; i < LAYERS.length; i++) {
+            var s = document.createElement("span");
+            s.className = stepClass(job, i, st);
+            s.textContent = LAYERS[i].toUpperCase();
+            steps.appendChild(s);
+        }
+
+        var meta = document.createElement("div");
+        meta.className = "bd-job-meta";
+        var rows = job.rows || {};
+        var rowText = LAYERS.filter(function (k) { return rows[k] !== undefined && rows[k] !== null; })
+            .map(function (k) { return k.toUpperCase() + " " + rows[k] + " 行"; }).join(" · ");
+        if (st === "failed") {
+            meta.className += " bd-job-err";
+            meta.textContent = (job.error || job.message || "处理失败").slice(0, 300);
+        } else if (st === "done") {
+            meta.textContent = rowText || "四层处理完成";
+        } else {
+            meta.textContent = rowText || job.message || "等待后台执行";
+        }
+
+        root.appendChild(head);
+        root.appendChild(steps);
+        root.appendChild(meta);
+
+        if (st === "done") {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "bd-open";
+            btn.textContent = "查看结果 / 出图";
+            btn.onclick = function () { openResult(id); };
+            root.appendChild(btn);
+        } else if (st === "failed") {
+            var retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "bd-open";
+            retryBtn.textContent = "重试";
+            retryBtn.onclick = function () { retryJob(id); };
+            root.appendChild(retryBtn);
+        }
+        return root;
+    }
+
+    function render() {
+        var ids = Object.keys(state);
+        box.innerHTML = "";
+        box.hidden = !ids.length;
+        ids.forEach(function (id) { box.appendChild(makeJobCard(state[id])); });
+    }
+
+    function chartCard(title, sub, note) {
+        var card = document.createElement("div");
+        card.className = "chart-card";
+        var head = document.createElement("div");
+        head.className = "chart-card-head";
+        head.innerHTML = '<span class="chart-card-title">' + esc(title) +
+                         '</span><span class="chart-card-sub">' + esc(sub) + '</span>';
+        var canvas = document.createElement("div");
+        canvas.className = "bd-chart";
+        var p = document.createElement("p");
+        p.className = "chart-note";
+        p.textContent = note || "";
+        card.appendChild(head);
+        card.appendChild(canvas);
+        card.appendChild(p);
+        return { root: card, canvas: canvas };
+    }
+
+    function mountChart(el, option) {
+        if (typeof echarts === "undefined") {
+            el.innerHTML = '<div class="chart-empty err">图表库没加载出来。</div>';
+            return;
+        }
+        var old = echarts.getInstanceByDom(el);
+        if (old) old.dispose();
+        var inst = echarts.init(el, null, { renderer: "canvas" });
+        inst.setOption(option, true);
+        resultCharts.push(inst);
+    }
+
+    function qualityTable(rows) {
+        var html = '<div class="bd-table-wrap"><table class="bd-table"><thead><tr>' +
+            '<th>#</th><th>列</th><th>类型</th><th>空值率</th><th>去重</th>' +
+            '<th>min</th><th>max</th><th>avg</th><th>转换失败</th></tr></thead><tbody>';
+        rows.forEach(function (r) {
+            html += '<tr>' +
+                '<td>' + esc(r[0]) + '</td>' +
+                '<td>' + esc(r[1]) + '</td>' +
+                '<td>' + esc(r[2]) + '</td>' +
+                '<td>' + esc(fmtRate(r[4])) + '</td>' +
+                '<td>' + esc(r[5]) + '</td>' +
+                '<td>' + esc(fmtNum(r[6])) + '</td>' +
+                '<td>' + esc(fmtNum(r[7])) + '</td>' +
+                '<td>' + esc(fmtNum(r[8])) + '</td>' +
+                '<td>' + esc(r[9]) + '</td>' +
+                '</tr>';
+        });
+        return html + '</tbody></table></div>';
+    }
+
+    function topTable(rows) {
+        var html = '<div class="bd-table-wrap"><table class="bd-table"><thead><tr>' +
+            '<th>列</th><th>值</th><th>出现次数</th><th>排名</th></tr></thead><tbody>';
+        rows.forEach(function (r) {
+            html += '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) +
+                '</td><td>' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td></tr>';
+        });
+        return html + '</tbody></table></div>';
+    }
+
+    function renderResult(job) {
+        resultCharts.forEach(function (c) { try { c.dispose(); } catch (e) { } });
+        resultCharts = [];
+        var r = job.ads_result || {};
+        var s = r.summary || {};
+        var q = r.quality || [];
+        var top = r.top || [];
+        modalTitle.textContent = (job.name || "数据集") + " · ADS 结果";
+        modalSub.textContent = (job.dataset_id || "") + " ｜ 测量时间 " +
+            (s.measured_at || "-") + " ｜ ODS→DWD→DWS→ADS";
+        modalBody.innerHTML = "";
+
+        var kpis = [
+            ["行数", fmtNum(s.row_count)],
+            ["列数", fmtNum(s.column_count)],
+            ["空值率", fmtRate(s.blank_rate)],
+            ["高空值率列", fmtNum(s.columns_with_high_blank_rate)]
+        ];
+        var krow = document.createElement("div");
+        krow.className = "chart-kpi-row";
+        kpis.forEach(function (k) {
+            var b = document.createElement("div");
+            b.className = "chart-kpi";
+            b.innerHTML = '<div class="chart-kpi-val">' + esc(k[1]) +
+                          '</div><div class="chart-kpi-label">' + esc(k[0]) + '</div>';
+            krow.appendChild(b);
+        });
+        modalBody.appendChild(krow);
+
+        var rows = job.rows || {};
+        var rowText = LAYERS.filter(function (k) { return rows[k] !== undefined; })
+            .map(function (k) { return k.toUpperCase() + " " + rows[k] + " 行"; }).join(" · ");
+        var sub = document.createElement("p");
+        sub.className = "chart-note";
+        sub.textContent = (rowText ? rowText + " ｜ " : "") +
+            "总单元格 " + fmtNum(s.total_cells) + "，非空 " + fmtNum(s.non_blank_cells) +
+            "，类型转换失败列 " + fmtNum(s.columns_with_cast_failures);
+        modalBody.appendChild(sub);
+
+        var qTitle = document.createElement("div");
+        qTitle.className = "bd-section-title";
+        qTitle.textContent = "列质量（按空值率降序，前 10）";
+        modalBody.appendChild(qTitle);
+        var qBox = document.createElement("div");
+        qBox.innerHTML = q.length ? qualityTable(q) : '<p class="chart-empty">没有列质量数据。</p>';
+        modalBody.appendChild(qBox);
+
+        var tTitle = document.createElement("div");
+        tTitle.className = "bd-section-title";
+        tTitle.textContent = "Top 值";
+        modalBody.appendChild(tTitle);
+        var tBox = document.createElement("div");
+        tBox.innerHTML = top.length ? topTable(top) : '<p class="chart-empty">没有 Top 值数据。</p>';
+        modalBody.appendChild(tBox);
+
+        var cTitle = document.createElement("div");
+        cTitle.className = "bd-section-title";
+        cTitle.textContent = "结果图表";
+        modalBody.appendChild(cTitle);
+        var grid = document.createElement("div");
+        grid.className = "bd-chart-grid";
+        modalBody.appendChild(grid);
+
+        var made = [];
+        if (q.length) {
+            var c1 = chartCard("各列空值率", "ADS 列质量", "空值率越高，这一列越需要清洗或确认口径。");
+            grid.appendChild(c1.root);
+            made.push({ el: c1.canvas, option: {
+                backgroundColor: "transparent",
+                tooltip: { trigger: "axis", valueFormatter: function (v) { return v + "%"; } },
+                grid: { left: 46, right: 14, top: 24, bottom: 70 },
+                xAxis: { type: "category", data: q.map(function (r) { return r[1]; }),
+                         axisLabel: { color: "#9fc3e0", rotate: 35, fontSize: 10 } },
+                yAxis: { type: "value", axisLabel: { color: "#9fc3e0", formatter: "{value}%" },
+                         splitLine: { lineStyle: { color: "rgba(140,200,255,.1)" } } },
+                series: [{ type: "bar", data: q.map(function (r) {
+                    return +(num0(r[4]) * 100).toFixed(2);
+                }), itemStyle: { color: "#5aa0dc", borderRadius: [4, 4, 0, 0] } }]
+            } });
+
+            var c2 = chartCard("各列去重值", "ADS 列质量", "去重值接近行数，说明这列更像主键；远小于行数，更像分类。");
+            grid.appendChild(c2.root);
+            made.push({ el: c2.canvas, option: {
+                backgroundColor: "transparent",
+                tooltip: { trigger: "axis" },
+                grid: { left: 46, right: 14, top: 24, bottom: 70 },
+                xAxis: { type: "category", data: q.map(function (r) { return r[1]; }),
+                         axisLabel: { color: "#9fc3e0", rotate: 35, fontSize: 10 } },
+                yAxis: { type: "value", axisLabel: { color: "#9fc3e0" },
+                         splitLine: { lineStyle: { color: "rgba(140,200,255,.1)" } } },
+                series: [{ type: "bar", data: q.map(function (r) { return num0(r[5]); }),
+                           itemStyle: { color: "#6fc3a0", borderRadius: [4, 4, 0, 0] } }]
+            } });
+        }
+
+        if (top.length) {
+            var groups = {};
+            top.forEach(function (r) {
+                if (!groups[r[0]]) groups[r[0]] = [];
+                groups[r[0]].push(r);
+            });
+            var cols = Object.keys(groups).slice(0, 4);
+            var maxLen = 0;
+            cols.forEach(function (c) { maxLen = Math.max(maxLen, groups[c].length); });
+            var xs = [];
+            for (var i = 1; i <= maxLen; i++) xs.push("#" + i);
+            var series = cols.map(function (c) {
+                return {
+                    name: c, type: "bar",
+                    data: groups[c].map(function (r) { return num0(r[2]); })
+                };
+            });
+            var c3 = chartCard("Top 值出现次数", "每列按排名取前几名", "只展示前 4 列；完整值见上方 Top 表。");
+            grid.appendChild(c3.root);
+            made.push({ el: c3.canvas, option: {
+                backgroundColor: "transparent",
+                tooltip: { trigger: "axis" },
+                legend: { top: 0, textStyle: { color: "#9fc3e0", fontSize: 10 } },
+                grid: { left: 46, right: 14, top: 40, bottom: 40 },
+                xAxis: { type: "category", data: xs,
+                         axisLabel: { color: "#9fc3e0" } },
+                yAxis: { type: "value", axisLabel: { color: "#9fc3e0" },
+                         splitLine: { lineStyle: { color: "rgba(140,200,255,.1)" } } },
+                series: series
+            } });
+        }
+
+        // 先全部进 DOM，再 init，否则画布宽度是 0。
+        made.forEach(function (m) { mountChart(m.el, m.option); });
+    }
+
+    function openResult(jobId) {
+        var job = state[jobId];
+        if (!job) return;
+        modal.hidden = false;
+        modalTitle.textContent = (job.name || "数据集") + " · ADS 结果";
+        modalSub.textContent = job.dataset_id || "";
+        modalBody.innerHTML = "";
+        if (job.ads_result && job.ads_result.summary) {
+            renderResult(job);
+            return;
+        }
+        if (!job.dataset_id) {
+            modalBody.innerHTML = '<p class="chart-empty err">这个任务没有 dataset_id，无法读取结果。</p>';
+            return;
+        }
+        modalBody.innerHTML = '<p class="chart-empty">正在读取 ADS 结果；第一次可能需要等一次 Hive 启动……</p>';
+        fetch("/bigdata/result?dataset_id=" + encodeURIComponent(job.dataset_id), { cache: "no-store" })
+            .then(function (r) {
+                return r.json().then(function (d) { return { http: r.status, data: d }; });
+            })
+            .then(function (x) {
+                var d = x.data;
+                if (!d || !d.ok) throw new Error((d && d.error) || ("HTTP " + x.http));
+                job.ads_result = d;
+                state[jobId] = job;
+                renderResult(job);
+            })
+            .catch(function (e) {
+                modalBody.innerHTML = '<p class="chart-empty err">读取结果失败：' +
+                    esc((e && e.message) || e) + '</p>';
+            });
+    }
+
+    function retryJob(jobId) {
+        var job = state[jobId];
+        if (!job || !job.file_id) return;
+        job.message = "正在提交重试……";
+        job.error = "";
+        render();
+        var body = new URLSearchParams();
+        body.set("file_id", job.file_id);
+        fetch("/bigdata/retry", { method: "POST", body: body })
+            .then(function (r) {
+                return r.json().then(function (d) { return { http: r.status, data: d }; });
+            })
+            .then(function (x) {
+                var d = x.data;
+                if (!d || !d.ok) throw new Error((d && d.error) || ("HTTP " + x.http));
+                var nj = remember(d.job || {});
+                if (nj && nj.job_id !== jobId) {
+                    stopTimer(jobId);
+                    delete state[jobId];
+                }
+                render();
+                if (nj) fetchStatus(nj.job_id);
+            })
+            .catch(function (e) {
+                job.status = "failed";
+                job.error = "重试提交失败：" + String((e && e.message) || e);
+                state[jobId] = job;
+                render();
+            });
+    }
+
+    function closeModal() {
+        modal.hidden = true;
+        resultCharts.forEach(function (c) { try { c.dispose(); } catch (e) { } });
+        resultCharts = [];
+    }
+
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !modal.hidden) closeModal();
+    });
+
+    var rt = null;
+    window.addEventListener("resize", function () {
+        clearTimeout(rt);
+        rt = setTimeout(function () {
+            resultCharts.forEach(function (c) { try { c.resize(); } catch (e) { } });
+        }, 180);
+    });
+
+    document.addEventListener("ocean:upload", function (e) { attach(e.detail); });
+    document.addEventListener("ocean:uploads", function (e) {
+        var d = e.detail || {};
+        (d.files || []).forEach(attach);
+    });
+    window.OceanBigData = { refresh: fetchStatus, open: openResult };
+})();
+
 </script>
 </body>
 </html>

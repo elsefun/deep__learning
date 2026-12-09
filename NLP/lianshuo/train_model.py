@@ -60,7 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 存档路径里带着 RUN_NAME，所以换架构/换数据只要改这个名字，
 # 新旧存档天然隔离，不会出现「拿 v2 的模型去 load v1 的存档」。
-RUN_NAME = 'minimind_pretrain_10L_yi_cos20260924'
+RUN_NAME = 'minimind_pretrain_10L_yi_full_20261122'
 RUN_DIR = os.path.join(HERE, 'model', RUN_NAME)
 CKPT_PATHS = (os.path.join(RUN_DIR, 'ckpt_a.pth'), os.path.join(RUN_DIR, 'ckpt_b.pth'))
 # 文件名从 RUN_NAME 推出来，不再手抄一遍：
@@ -101,9 +101,15 @@ MIN_LR = 5e-5                     # 余弦退火的终点。★ 1e-4 太大了�
 
 #设置全局调用GPU
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-# CPU 上 float16 的 autocast 支持很差（矩阵乘会直接报错），要退回 bfloat16
-AMP_DTYPE = torch.float16 if device.type == "cuda" else torch.bfloat16
-scaler = torch.amp.GradScaler(device.type)
+# ★ 2026-11-03：CUDA 上也改用 bfloat16，不再用 float16。
+#   起因：109,530 批 loss 直接变 nan。证据是「fp32 验证集好好的、fp16 训练前向炸了」——
+#   典型的数值溢出，不是模型学坏。float16 的上限只有 65504，bf16 的指数位和 fp32
+#   一样（8 位），上限约 3.4e38，那个天花板根本不存在；下限也比 fp16 小得多。
+#   代价：尾数 10 位 -> 7 位，精度略低，预训练这个量级基本无感。
+#   bf16 不需要 loss scaling（它本来就不会溢出），所以 scaler 关掉。
+#   CPU 上 float16 的 autocast 支持很差（矩阵乘会直接报错），本来就用 bf16。
+AMP_DTYPE = torch.bfloat16
+scaler = torch.amp.GradScaler(device.type, enabled=(AMP_DTYPE == torch.float16))
 
 #定义全局参数
 d_model = 512                    #模型维度
@@ -127,7 +133,13 @@ CELL_LAYERS = (0,)
 # 绑上之后 b=4 才 2.51GB 还快 2.2 倍。这张卡上没有不绑的余地。
 TIE_WEIGHTS = True
 
-epochs = 3                       #训练轮数
+# ★ 2026-11-22：换全量语料，epochs = 1。
+#   全量 17.79 亿 token（mini 的 6.7 倍），主体 50.5M -> 35 token/参数，
+#   已经超过 Chinchilla 的 20，**跑 1 轮就够**，第 2 轮开始就是重复喂了。
+#   相比上一版（5 × 2.67 亿 = 13.3 亿，其中 80% 是重复），
+#   这一版用多 ~35% 的时间换 6.7 倍的独特数据 —— 这是当前唯一能大幅改善的方向。
+#   代价：1 轮约 25~30 天（按 1.2~1.5 s/批、约 174 万批估算）。
+epochs = 1                       #训练轮数
 batch_size = 4                   #批量大小（实测 b=4 比 b=2 快 2.2 倍，显存还更低）
 # ★ 换成 Yi-6B 分词器（63,994）。原来的 get_qw_tokenizer() 是 151,646，
 #   实测两者压缩率完全一样（1.65 字符/token），但 Qwen 的嵌入表大 44.8M 参数。
@@ -149,7 +161,7 @@ DATA_DIR = os.path.join(HERE, 'data')
 #   这个前缀要和打包时的 --output_prefix 对上，否则会安静地读到旧词表的数据 ——
 #   编号还能跑（都在词表范围内），但每个 id 对应的字完全不同，等于喂噪声。
 #   所以不叫 'pretrain' 而叫 'pretrain_yi'，从文件名上就隔离开。
-DATA_PREFIX = 'pretrain_yi'
+DATA_PREFIX = 'pretrain_yi_full'
 
 
 def load_tokens(split):
@@ -208,11 +220,27 @@ def create_mask(Q_or_K):
 # 这次写的是「上一次之前」那份，所以不管写到哪一步断电，手上永远有一份完整的存档。
 
 
-def atomic_save(obj, path):
-    """先写临时文件再改名。改名是原子操作，写到一半断电也不会毁掉槽位里旧的那份"""
+def atomic_save(obj, path, retries=10, delay=0.5):
+    """先写临时文件再改名。改名是原子操作，写到一半断电也不会毁掉槽位里旧的那份。
+
+    ★ 2026-11-28：Windows 上 os.replace 可能被**瞬时文件锁**打断，最典型的是
+      Defender 实时扫描刚写完的大文件。实测第 410,000 批（全程 23.6%）时炸过一次：
+      `.tmp` 已经完整写好，改名却报 WinError 32「另一个程序正在使用此文件」，
+      整个训练进程当场退出。
+      这里改成重试：间隔 0.5s、1.0s、1.5s… 最长总共等 27.5s，足够杀软扫完。
+      仍然失败才抛异常（真的写不进去，不能假装成功）。
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     torch.save(obj, path + '.tmp')
-    os.replace(path + '.tmp', path)
+    last = None
+    for i in range(retries):
+        try:
+            os.replace(path + '.tmp', path)
+            return
+        except PermissionError as e:
+            last = e
+            time.sleep(delay * (i + 1))
+    raise last
 
 
 def load_params(model, path=None):
@@ -577,8 +605,15 @@ def train_model():
     #获取数据加载器
     train_loader = create_dataloader(train_data, batch_size=batch_size,
                                      shuffle=True, block_size=BLOCK_SIZE)
+    # ★ 2026-11-22：shuffle 改成 True。
+    #   原来 shuffle=False + VAL_MAX_BATCHES=20，意味着整个训练过程每 200 批
+    #   量的永远是 val 集**最前面那 80 块**。实测那 80 块偏难：同一份权重下
+    #   80 块 loss 2.584 / acc 46.94%，而完整 4223 块是 2.473 / 49.52%
+    #   —— 差了 0.11 nats / 2.6 个百分点。
+    #   改成 True 之后每次验证抽不同的块，期望值无偏（方差会大一点，但 LR
+    #   不再依赖验证集做决定，只用来观察，所以无偏比稳定更重要）。
     val_loader = create_val_dataloader(val_data, batch_size=batch_size,
-                                       shuffle=False, block_size=BLOCK_SIZE)
+                                       shuffle=True, block_size=BLOCK_SIZE)
     # 定义模型
     model = build_model()
     # model.gradient_checkpointing_enable()
@@ -750,7 +785,13 @@ def train_model():
                                    best_acc, model_wrong):
                     slot = next_slot
                     # 参数另外存一份：推理只要加载约 360MB，不用拖上 AdamW 那两个动量（约 720MB）
-                    atomic_save(model.state_dict(), MODEL_PATH)
+                    # ★ 这份只是给推理用的副本，A/B 检查点才是真正的工作现场。
+                    #   它写失败（Windows 文件锁）不该让几十天的训练陪葬 —— 记一笔，继续跑。
+                    try:
+                        atomic_save(model.state_dict(), MODEL_PATH)
+                    except Exception as e:
+                        print(f'  ⚠ 参数副本 {os.path.basename(MODEL_PATH)} 写失败（{e}），'
+                              f'但检查点 {os.path.basename(CKPT_PATHS[slot])} 已保存，继续训练')
                     print(f'  存档       [{slot}] {os.path.basename(CKPT_PATHS[slot])}   '
                           f'第 {epoch + 1} 轮第 {batch_idx + 1} 批   best_acc={best_acc:.4f}')
 

@@ -39,6 +39,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 WEB = BASE / "main_web.py"
+SRC = [BASE / "app" / "config.py", BASE / "app", WEB]   # config 最前：常量先就位   # ★ app/ 在前：常量先就位
 ENGINE_LOCAL = BASE / "engines" / "Ocean_RAG.py"
 ENGINE_ONLINE = BASE / "engines" / "Ocean_RAG_online.py"
 ORACLE = BASE / "ingest" / "OREantest.py"
@@ -92,20 +93,57 @@ def spy_applog(sink):
     })
 
 
+class _FakeUploadStore:
+    """测试替身：端点只需要 render()；其余方法给 /upload 那三条路由用。"""
+    @staticmethod
+    def render(uid, sid): return ""
+    @staticmethod
+    def list_cards(uid, sid): return []
+    @staticmethod
+    def add(*a, **k): return None
+    @staticmethod
+    def remove(*a, **k): return False
+    @staticmethod
+    def brief(*a, **k): return ""
+
+
+def _iter_src(path):
+    """path 归一成文件列表。允许传 [文件或目录] —— 2026-12 重构后函数/常量分居
+    main_web.py 和 app/，这样搬代码时测试不用跟着改路径。"""
+    if isinstance(path, (list, tuple)):
+        out = []
+        for p in path:
+            p = Path(p)
+            if p.is_dir():
+                out.extend(sorted(p.rglob("*.py")))
+            elif p.exists():
+                out.append(p)
+        return out
+    return [Path(path)]
+
+
 def extract(path, want, ns):
     """把 path 里指定的顶层函数/赋值抠出来，编译进 ns。装饰器一律剥掉
-    （@app.post 是 FastAPI 的东西，这里不需要，留着会在 exec 报错）。"""
-    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    nodes = []
-    for n in tree.body:
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want:
-            n.decorator_list = []
-            nodes.append(n)
-        elif isinstance(n, ast.Assign):
-            names = {t.id for t in n.targets if isinstance(t, ast.Name)}
-            if names & want:
-                nodes.append(n)
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), ns)
+    （@app.post 是 FastAPI 的东西，这里不需要，留着会在 exec 报错）。
+    ★ 支持跨多个文件找（见 _iter_src），同名取第一次遇到的。"""
+    # ★ 先常量、后函数（跨文件找之后，默认参数可能在 def 时还不存在）
+    assigns, funcs, found = [], [], set()
+    for f in _iter_src(path):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want:
+                if n.name in found:
+                    continue
+                n.decorator_list = []
+                funcs.append(n)
+                found.add(n.name)
+            elif isinstance(n, ast.Assign):
+                names = {t.id for t in n.targets if isinstance(t, ast.Name)}
+                hit = names & want
+                if hit and not (hit <= found):
+                    assigns.append(n)
+                    found |= hit
+    exec(compile(ast.Module(body=assigns + funcs, type_ignores=[]), "<extract>", "exec"), ns)
     return ns
 
 
@@ -343,7 +381,7 @@ rns = {"json": json, "time": __import__("time"), "print": print, "Path": Path,
        "build_context": spy_build,
        "applog": spy_applog(hits_records),
        }
-extract(WEB, {"rag_pipeline"}, rns)
+extract(SRC, {"rag_pipeline"}, rns)
 # rag_pipeline(user_query, top_k) —— client / my_embedding / collection_name 全走模块全局，
 # 从上面的假命名空间里取（跟 test_agent_plumbing.py 第 15 节一个套路）。
 # C3 之后它返回三元组 (chunks, context, 走的哪条路)。
@@ -419,6 +457,10 @@ class FakeRequest:
 
 
 class FakeSessions:
+    def current_sid(self, uid):
+        """端点要用它给 upload_store 定位会话（真身有这个口子）。"""
+        return ""
+
     """会话替身 —— E1-b 之后端点改从服务端拿历史和分析了。
 
     这里全返回"没有历史、没有分析、记账成功"，也就是**E1 之前的老行为**：
@@ -448,7 +490,7 @@ class FakeSessions:
         return True
 
 
-ens = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
+ens = {"json": json, "re": __import__("re"), "time": __import__("time"), "Path": Path, "print": print,
        "Request": FakeRequest, "Form": lambda *a, **k: (a[0] if a else None),
        "templates": FakeTemplates(),
        "traceback": __import__("traceback"),
@@ -460,11 +502,12 @@ ens = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
 #   白名单式抠函数漏了它 → NameError → 被兜底吞掉 → 这一节就变成了
 #   "在测一个跟检索无关的 NameError"，而它自己毫无察觉（下面 run_tool_sync 同一回事）。
 # ★ F：_profile_groups 也一起抠（_page_context 现在会调它，同上面那条理由）。
-extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint", "_page_context",
+ens["upload_store"] = _FakeUploadStore
+extract(SRC, {"_is_on", "_uid", "remember_turn", "chat_endpoint", "_page_context",
               "_profile_groups", "run_tool_sync",
               # ★ B 档：ask_user 的限量守卫（端点用 decision 之前过这一关）。
               #   少抠它 = NameError 秒回，而"秒回"正是这一节最怕的假绿（见第 5 节那段）。
-              "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "ASK_USER_PER_SESSION",
+              "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "TOOL_CHART", "ASK_USER_PER_SESSION",
               "_decision"}, ens)
 
 # E2：这一节验的是"出错时不留半截状态"，跟记忆无关。
@@ -479,7 +522,7 @@ ens.update({
                                            "args": {"query": "温跃层"},
                                            "args_json": "{}", "raw": "{}",
                                            "by_fallback": False},
-    "run_tool": lambda t, a, q, h, an="", memories="", profile="": (_ for _ in ()).throw(RuntimeError("检索炸了")),
+    "run_tool": lambda t, a, q, h, an="", memories="", profile="", files="": (_ for _ in ()).throw(RuntimeError("检索炸了")),
     # E3：真 memory_context 要用 memories / my_embedding / applog，这个命名空间里没有
     #（别把真身塞进白名单，那会连带拖进编码器）。这里只关心"出错时的心态"，给个空手替身。
     "memory_context": lambda uid, q: ("", []),
@@ -538,7 +581,7 @@ from fastapi import Request as _RealRequest, Form as _RealForm
 #   它只 import json，直接 import 最省事。
 from core import context_builder as _cb
 
-cns = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
+cns = {"json": json, "re": __import__("re"), "time": __import__("time"), "Path": Path, "print": print,
        "Request": _RealRequest, "Form": _RealForm,
        "templates": FakeTemplates(),
        "traceback": __import__("traceback"),
@@ -547,10 +590,11 @@ cns = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
        #   一起在场，否则下面那句 extract 会以 "NameError: ENGINE" 的形式红 ——
        #   那跟本节要测的并发墙钟毫无关系。
        "ENGINE": "online"}
-extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint", "_page_context",
+cns["upload_store"] = _FakeUploadStore
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "_is_on", "_uid", "remember_turn", "chat_endpoint", "_page_context",
               "_profile_groups",
               # ★ B 档：同第 4 节，漏了就是秒回 —— 而秒回正是这一节要压住的假并行。
-              "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "ASK_USER_PER_SESSION",
+              "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "TOOL_CHART", "ASK_USER_PER_SESSION",
               "_decision",
               # ★ G1：/chat 也走循环本体了 —— 漏了 agent_loop 就是 NameError 秒回，
               #   而秒回恰恰是这一节要压住的假并行。
@@ -559,6 +603,8 @@ extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint", "_page_context
               # ★ G2：循环现在按"取数/动作"两本账封顶 —— 少一个就是 NameError 秒回。
               "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
+              "BIGDATA_HINTS", "_fallback_route",
               "OBS_MAX_CHARS", "OBS_ITEM_CHARS", "TOOL_READ"}, cns)
 cns["trim_by_blocks"] = _cb.trim_by_blocks
 cns["render_context"] = _cb.render_context
@@ -576,7 +622,7 @@ cns["remember_turn"] = lambda *a, **k: None
 
 
 def _slow_run(t, a, q, h, an="", stream=False, memories="", profile="",
-              gather_only=False):
+              gather_only=False, files=""):
     """慢在**取数**这一步 —— 循环里真正花时间的就是它（真实实现里是 DeepSeek 的
     requests.post，timeout=120）。
 
@@ -601,15 +647,15 @@ def _slow_run(t, a, q, h, an="", stream=False, memories="", profile="",
 cns.update({
     "run_tool": _slow_run,
     # ★ G1：生成由循环收尾那一次做（取数那步 gather_only=True 不生成）。
-    "rag_prompt": lambda q, ctx, h=None, an="", memories="", profile="": [
+    "rag_prompt": lambda q, ctx, h=None, an="", memories="", profile="", files="": [
         {"role": "user", "content": q}],
-    "chat_prompt": lambda q, h=None, memories="", profile="": [
+    "chat_prompt": lambda q, h=None, memories="", profile="", files="": [
         {"role": "user", "content": q}],
     "_generate": lambda msgs, tag, stream=False: iter([("done", "ok")]),
     "_parse_answer": lambda raw: raw,
     "trim_history": lambda h: h,
     "think_question": lambda q, h=None: "",
-    "route_tool": lambda q, h=None, a="", observations="": {
+    "route_tool": lambda q, h=None, a="", observations="", files_hint="": {
         "tool": "search_knowledge", "args": {},
         "args_json": "{}", "raw": "{}",
         "by_fallback": False},
@@ -782,7 +828,7 @@ check("rerank_search 的 bm25_pool 默认 0（不传 = 老行为）",
 #    三处的检索必须一模一样。取值一旦分叉，"网页上答得对、命令行答得错"
 #    会变成一个没有报错、没有日志、只能靠人肉对比才发现的 bug。
 _online_callers = {}
-for _p in (WEB, ENGINE_LOCAL, ENGINE_ONLINE):
+for _p in (BASE / "app" / "services" / "retrieval.py", ENGINE_LOCAL, ENGINE_ONLINE):
     _t = ast.parse(_p.read_text(encoding="utf-8"))
     for _n in ast.walk(_t):
         if isinstance(_n, ast.Call) and getattr(_n.func, "id", "") == "rerank_search":

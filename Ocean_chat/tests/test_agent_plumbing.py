@@ -68,31 +68,78 @@ def call_endpoint(fn, *args, **kwargs):
     return res
 
 
+class _FakeUploadStore:
+    """测试替身：端点只需要 render()；其余方法给 /upload 那三条路由用。"""
+    @staticmethod
+    def render(uid, sid): return ""
+    @staticmethod
+    def list_cards(uid, sid): return []
+    @staticmethod
+    def add(*a, **k): return None
+    @staticmethod
+    def remove(*a, **k): return False
+    @staticmethod
+    def brief(*a, **k): return ""
+
+
+def _iter_src(path):
+    """把 extract/sig 的 path 参数归一成**文件列表**。
+
+    ★ 2026-12 重构：原来 path 只能是单个文件（main_web.py）。现在函数和常量会搬到
+      app/ 下面，所以允许传 [文件或目录, ...]；目录会递归收 .py。
+      这样每搬一次代码，测试**不用跟着改路径** —— 只改 SRC 那一行（而且通常不用改）。
+    """
+    if isinstance(path, (list, tuple)):
+        out = []
+        for p in path:
+            p = Path(p)
+            if p.is_dir():
+                out.extend(sorted(p.rglob("*.py")))
+            elif p.exists():
+                out.append(p)
+        return out
+    return [Path(path)]
+
+
 def extract(path, want, ns):
     """把 path 里指定的顶层函数/赋值抠出来，编译进 ns。装饰器一律剥掉
-    （@app.post 是 FastAPI 的东西，这里不需要，留着会在 exec 报错）。"""
-    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    nodes = []
-    for n in tree.body:
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want:
-            n.decorator_list = []
-            nodes.append(n)
-        elif isinstance(n, ast.Assign):
-            names = [t.id for t in n.targets if isinstance(t, ast.Name)]
-            if names and names[0] in want:
-                nodes.append(n)
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), ns)
+    （@app.post 是 FastAPI 的东西，这里不需要，留着会在 exec 报错）。
+
+    ★ 支持跨多个文件找（见 _iter_src）。同名只取**第一次**遇到的，
+      顺序 = 传入的文件顺序 + 文件内顺序。
+    """
+    # ★ 先常量、后函数：跨文件找之后，"函数在 config.py 前面被找到"会让默认参数
+    #   （ROUTER_HISTORY_TURNS 之类）在 def 那一刻还不存在 → NameError。
+    #   常量之间保持原顺序（它们互相引用），函数之间也保持原顺序。
+    assigns, funcs, found = [], [], set()
+    for f in _iter_src(path):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want:
+                if n.name in found:
+                    continue
+                n.decorator_list = []
+                funcs.append(n)
+                found.add(n.name)
+            elif isinstance(n, ast.Assign):
+                names = [t.id for t in n.targets if isinstance(t, ast.Name)]
+                if names and names[0] in want and names[0] not in found:
+                    assigns.append(n)
+                    found.add(names[0])
+    exec(compile(ast.Module(body=assigns + funcs, type_ignores=[]), "<extract>", "exec"), ns)
     return ns
 
 
 def sig(path, fname):
     """读一个函数的参数签名（用来断言"我没偷偷改签名"）。
-    默认值这边只数个数 + 记下是不是 None —— ast 给的是表达式节点，不是参数节点。"""
-    for n in ast.parse(Path(path).read_text(encoding="utf-8")).body:
-        if isinstance(n, ast.FunctionDef) and n.name == fname:
-            defaults = ["None" if isinstance(d, ast.Constant) and d.value is None else "?"
-                        for d in n.args.defaults]
-            return [a.arg for a in n.args.args], defaults
+    默认值这边只数个数 + 记下是不是 None —— ast 给的是表达式节点，不是参数节点。
+    ★ 同样支持跨文件找。"""
+    for f in _iter_src(path):
+        for n in ast.parse(f.read_text(encoding="utf-8")).body:
+            if isinstance(n, ast.FunctionDef) and n.name == fname:
+                defaults = ["None" if isinstance(d, ast.Constant) and d.value is None else "?"
+                            for d in n.args.defaults]
+                return [a.arg for a in n.args.args], defaults
     return None, None
 
 
@@ -106,14 +153,23 @@ for f in ("main_web.py", "engines/Ocean_RAG.py", "engines/Ocean_RAG_online.py"):
         check(f"{f} 编译通过", False, e)
 
 LOCAL, ONLINE, WEB = BASE / "engines" / "Ocean_RAG.py", BASE / "engines" / "Ocean_RAG_online.py", BASE / "main_web.py"
+# ★ 2026-12 重构：从这一行起，函数/常量从 main_web.py + app/ 整棵子树里找。
+#   app/ 还不存在时（重构第 0 天）_iter_src 会跳过它 —— 行为跟只有 main_web 一模一样。
+SRC = [BASE / "app" / "config.py", BASE / "app", WEB]   # config 最前：常量先就位   # ★ app/ 在前：常量从不依赖 main_web，先执行才不会被引用
+
+
+def _src_text():
+    """所有源码拼起来。断言"源码里必须出现某个占位符"时用它 ——
+    东西搬到 app/ 之后，这种断言不该跟着改。"""
+    return "\n".join(p.read_text(encoding="utf-8") for p in _iter_src(SRC))
 
 print("\n=== 1. 两个引擎的 rag_prompt 签名一致（ENGINE 开关要能互换）===")
 for tag, p in (("local", LOCAL), ("online", ONLINE)):
     args, defaults = sig(p, "rag_prompt")
     check(f"{tag}.rag_prompt 收 (prompt, rag_context, history_msgs=None, analysis='', "
-          f"memories='', profile='')",
-          args == ["prompt", "rag_context", "history_msgs", "analysis", "memories", "profile"]
-          and defaults == ["None", "?", "?", "?"], (args, defaults))
+          f"memories='', profile='', files='')",
+          args == ["prompt", "rag_context", "history_msgs", "analysis", "memories", "profile", "files"]
+          and defaults == ["None", "?", "?", "?", "?"], (args, defaults))
 
 print("=== 1b. ★ chat_prompt 也收 memories / profile（这条推翻原来的取舍，理由在下面）===")
 # ★ 2026-10-13（E3）：原来这条写的是「chat_prompt 没被动（说好只改检索那条路）」。
@@ -124,8 +180,8 @@ print("=== 1b. ★ chat_prompt 也收 memories / profile（这条推翻原来的
 #   的东西（名片），它要是漏掉 direct_answer 这条路，那"无条件"就名不副实了。
 for tag, p in (("local", LOCAL), ("online", ONLINE)):
     args, _ = sig(p, "chat_prompt")
-    check(f"{tag}.chat_prompt 收 (prompt, history_msgs, memories='', profile='')",
-          args == ["prompt", "history_msgs", "memories", "profile"], args)
+    check(f"{tag}.chat_prompt 收 (prompt, history_msgs, memories='', profile='', files='')",
+          args == ["prompt", "history_msgs", "memories", "profile", "files"], args)
 
 
 # ============================================================================
@@ -133,7 +189,7 @@ print("\n=== 2. 云端引擎 rag_prompt（字符预算版）===")
 on = {"_msgs_chars": lambda ms: sum(len(str(m.get("content", ""))) for m in ms)}
 extract(ONLINE, {"MAX_INPUT_CHARS", "RAG_CONTEXT_BUDGET", "RAG_CONTEXT_CHARS",
                  "RAG_FLOOR_CHARS", "_intent_block", "_memory_block", "_profile_block",
-                 "rag_prompt"}, on)
+                 "_files_block", "rag_prompt"}, on)
 
 HIST = [{"role": "user", "content": "温跃层是什么"}, {"role": "assistant", "content": "是海水温度骤降的一层"}]
 CTX = "A" * 3500 + "MARK" + "B" * 1500          # 共 5004 字符 —— 云端预算 12000，不触发粗截
@@ -206,7 +262,7 @@ class FakeTok:
 
 lo = {"tokenizer": FakeTok()}
 extract(LOCAL, {"max_Qwen_allow", "RAG_CONTEXT_BUDGET", "_intent_block", "_memory_block",
-                "_profile_block", "rag_prompt"}, lo)
+                "_profile_block", "_files_block", "rag_prompt"}, lo)
 m = lo["rag_prompt"]("那它的深度呢", CTX, HIST, "用户在追问温跃层的深度")
 check("本地版：消息顺序一样", [x["role"] for x in m] == ["system", "user", "assistant", "user"])
 check("本地版：分析进了 system", "用户在追问温跃层的深度" in m[0]["content"])
@@ -266,13 +322,14 @@ check("★ F：画像里残留的换行一律被压进缩进（同 _memory_block
 
 # ============================================================================
 print("\n=== 4. main_web：top_k 夹紧 ===")
-web = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
+web = {"json": json, "re": __import__("re"), "time": __import__("time"), "Path": Path, "print": print,
        # ★ G1：`AGENT_LOOP` 在生产里是 `(ENGINE == "online")` —— 抠常量时是**表达式**，
        #   就地把 ENGINE 一起给出来，抠出来的才是真值（给 "local" 的话，第 17 节的
        #   "循环开不开"整套断言会全体跑到另一条路上，而那看着像"循环坏了"）。
        "ENGINE": "online"}
-extract(WEB, {"_clamp_top_k", "TOOL_SEARCH", "TOOL_READ", "TOOL_TOPICS", "TOOL_ASK",
-              "TOOL_DIRECT", "TOOL_CONVERT", "TOOL_CALCULATE", "TOOLS"}, web)
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "TOOL_OCEAN", "TOOL_VM", "_clamp_top_k", "TOOL_SEARCH", "TOOL_READ", "TOOL_TOPICS", "TOOL_ASK",
+              "TOOL_DIRECT", "TOOL_CONVERT", "TOOL_CALCULATE", "TOOLS",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT"}, web)
 c = web["_clamp_top_k"]
 for given, want in [(8, 8), ("8", 8), (" 12 ", 12), (12.7, 12), (0, 1), (-5, 1),
                     (1000, 20), ("很多", 8), (None, 8), ([1, 2], 8), ("", 8)]:
@@ -280,8 +337,10 @@ for given, want in [(8, 8), ("8", 8), (" 12 ", 12), (12.7, 12), (0, 1), (-5, 1),
 
 
 print("\n=== 5. main_web：路由提示词带上了参数说明和例子 ===")
-extract(WEB, {"build_router_prompt", "TOOLS", "TOOL_SEARCH", "TOOL_READ", "TOOL_TOPICS",
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "TOOL_OCEAN", "TOOL_VM", "build_router_prompt", "TOOLS", "TOOL_SEARCH", "TOOL_READ", "TOOL_TOPICS",
               "TOOL_ASK", "TOOL_DIRECT", "TOOL_CONVERT", "TOOL_CALCULATE",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
+              "_fallback_route", "BIGDATA_HINTS",
               # ↓ 路由历史那两条（见下面 5b）：抠 route_tool 只是要读它引用了哪些全局名
               "route_tool", "_recent_turns", "_router_history_block",
               "ROUTER_HISTORY_TURNS", "ROUTER_HISTORY_CHARS"}, web)
@@ -392,13 +451,13 @@ def fake_rag_pipeline(q, top_k=8):
               "ids": [757, 758], "text": "正文"}], "CTX", "rerank")
 
 
-def fake_rag_prompt(prompt, ctx, history=None, analysis="", memories="", profile=""):
+def fake_rag_prompt(prompt, ctx, history=None, analysis="", memories="", profile="", files=""):
     cap["rag"] = {"prompt": prompt, "ctx": ctx, "history": history,
                   "analysis": analysis, "memories": memories, "profile": profile}
     return [{"role": "user", "content": "x"}]
 
 
-def fake_chat_prompt(prompt, history, memories="", profile=""):
+def fake_chat_prompt(prompt, history, memories="", profile="", files=""):
     cap["chat"] = {"prompt": prompt, "history": history,
                    "memories": memories, "profile": profile}
     return [{"role": "user", "content": "x"}]
@@ -424,7 +483,7 @@ web.update({"rag_pipeline": fake_rag_pipeline, "rag_prompt": fake_rag_prompt,
             "chat_prompt": fake_chat_prompt, "chat_verbose": fake_chat_verbose,
             "chat_verbose_stream": fake_chat_verbose_stream,
             "parse_model_json_output": lambda raw: json.loads(raw)})
-extract(WEB, {"_clamp_top_k", "_generate", "run_tool", "run_tool_sync",
+extract(SRC, {"_clamp_top_k", "_generate", "run_tool", "run_tool_sync",
               "TOOL_SEARCH", "TOOL_DIRECT", "_parse_answer"}, web)
 
 H = [{"role": "user", "content": "上一轮"},
@@ -504,7 +563,7 @@ check("闲聊路没有 sources 事件（它不检索）", [e["type"] for e in ev
 
 
 print("\n=== 7. main_web：落盘 log_turn ===")
-extract(WEB, {"log_turn"}, web)
+extract(SRC, {"log_turn"}, web)
 tmp = Path(tempfile.mkdtemp())
 web["LOG_DIR"] = tmp
 web["log_turn"]({"question": "温跃层", "answer": "约 1000 米", "by_fallback": False})
@@ -546,6 +605,10 @@ class FakeRequest:
 
 
 class FakeSessions:
+    def current_sid(self, uid):
+        """端点要用它给 upload_store 定位会话（真身有这个口子）。"""
+        return ""
+
     """会话替身 —— E1-b 之后历史和分析**从服务端来**，客户端不再递这两个字段。
 
     这里故意做成"可写的属性"而不是写死返回 []：本节要证的正是
@@ -628,7 +691,7 @@ def _spy_remember(buf):
 #   它是个纯模块（只 import json），直接 import 最省事（第 11 节那边也这么干的）。
 from core import context_builder as _cb_g1
 
-ens = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
+ens = {"json": json, "re": __import__("re"), "time": __import__("time"), "Path": Path, "print": print,
        # ★ G1：AGENT_LOOP 在生产里是 (ENGINE == "online")（理由见上面 web 那处）
        "ENGINE": "online",
        # Form("0") 这种是【默认值】—— 得返回 a[0] 才对：真实的 FastAPI 在调用方
@@ -647,7 +710,8 @@ ens = {"json": json, "time": __import__("time"), "Path": Path, "print": print,
        # RAG_CONTEXT_BUDGET 在生产里是 `from OREantest import *` 带进来的
        # （云端 12000 / 本地 6000）。本节量的是接线、不量预算数值，给个真值即可。
        "RAG_CONTEXT_BUDGET": 12000}
-extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint",
+ens["upload_store"] = _FakeUploadStore
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "_is_on", "_uid", "remember_turn", "chat_endpoint",
          # ★ 2026-10-12：端点渲染 index.html 改走这个函数 —— 抠函数是**白名单**式的，
          #   漏了它，测试会红在 NameError 上（跟本节要测的东西毫无关系）。
          # ★ 2026-10-14（F）：_page_context 里又多了 _profile_groups（面板数据），
@@ -668,6 +732,7 @@ extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint",
          # ★ G2：循环按"取数/动作"两本账封顶 —— 少一个就是 NameError 秒回
          "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
          "OBS_MAX_CHARS", "OBS_ITEM_CHARS",
          "TOOL_READ"}, ens)
 
@@ -728,7 +793,7 @@ FAKE_CHUNKS = [{"title": "温跃层是什么", "score": 0.9, "n_merged": 3,
 
 
 def _fake_run_tool(t, a, q, h, an="", stream=False, memories="", profile="",
-                   gather_only=False):
+                   gather_only=False, files=""):
     """`run_tool` 的替身（★ 必须是个**生成器**，见下面那段注释）。两种形状都答。"""
     calls.append(("run", t, h, an, memories, profile))
     if gather_only:                       # ★ G1：循环取数要的是这个形状
@@ -758,7 +823,7 @@ ens.update({
     "think_question": lambda q, h=None: (calls.append("think"), "分析内容")[1],
     # ★ G1：路由多收一个 `observations`（循环第 2 步起才非空）。这里如实收下并记进 calls ——
     #   本节有三条断言就查它：「第 1 步是空串」是不变式，「第 2 步带上了摘要」是循环在工作。
-    "route_tool": lambda q, h=None, a="", observations="": (
+    "route_tool": lambda q, h=None, a="", observations="", files_hint="": (
         calls.append(("route", a, observations)),
         {"tool": "search_knowledge",
          "args": {"query": "温跃层", "top_k": 12},
@@ -778,9 +843,9 @@ ens.update({
     "run_tool": _fake_run_tool,
     # 循环最后**那一次**生成走这两个之一：有料 → rag_prompt（带参考资料），没料 → chat_prompt。
     # 桩成"记一笔 + 返回固定的 msgs"就够 —— 本节不量提示词内容（那是第 1/2/3 节的活）。
-    "rag_prompt": lambda q, ctx, h=None, an="", memories="", profile="": (
+    "rag_prompt": lambda q, ctx, h=None, an="", memories="", profile="", files="": (
         calls.append(("rag_prompt", ctx)), [{"role": "user", "content": q}])[1],
-    "chat_prompt": lambda q, h=None, memories="", profile="": (
+    "chat_prompt": lambda q, h=None, memories="", profile="", files="": (
         calls.append(("chat_prompt", q)), [{"role": "user", "content": q}])[1],
     # ★ G1：`_generate` 的契约是「delta… 然后**必有一条** ("done", 全文)」收尾
     #   （main_web.py 的 _generate：stream=False 时一条 delta 都不吐，直接给 done）。
@@ -878,7 +943,7 @@ check("开关关 → 只有三段耗时（路由 + 记忆召回 + 执行工具�
 calls.clear(); records.clear(); page.clear()
 
 
-def boom(t, a, q, h, an="", stream=False, memories="", profile="", gather_only=False):
+def boom(t, a, q, h, an="", stream=False, memories="", profile="", gather_only=False, files=""):
     raise RuntimeError("检索炸了")
 
 
@@ -931,7 +996,7 @@ print("--- 8c-1. 删通了")
 _prof_del = _FakeProfilesDel(deleted=True)
 _dns = dict(ens)
 _dns.update({"profiles": _prof_del, "RedirectResponse": _FakeRedirect})
-extract(WEB, {"_uid", "profile_delete_endpoint"}, _dns)
+extract(SRC, {"_uid", "profile_delete_endpoint"}, _dns)
 _r = _dns["profile_delete_endpoint"](_FakeRequestUid(), eid="eid-123")
 check("删成功 → 303 跳回首页（POST/Redirect/GET，刷新不会重发删除）",
       _r.status_code == 303 and _r.url == "/", (_r.status_code, _r.url))
@@ -946,7 +1011,7 @@ _del_sink = []
 _dns2 = dict(ens)
 _dns2.update({"profiles": _prof_gone, "RedirectResponse": _FakeRedirect,
               "applog": _spy_applog(_del_sink)})
-extract(WEB, {"_uid", "profile_delete_endpoint"}, _dns2)
+extract(SRC, {"_uid", "profile_delete_endpoint"}, _dns2)
 _r2 = _dns2["profile_delete_endpoint"](_FakeRequestUid(), eid="已经没有的id")
 check("★ 删不到也照样 303（用户看到的是「刷新了一下」，不是报错）",
       _r2.status_code == 303, _r2.status_code)
@@ -957,7 +1022,7 @@ print("--- 8c-3. ★ 空 eid 不许误删（表单没带上 / 手抖提交）")
 _prof_empty = _FakeProfilesDel(deleted=False)
 _dns3 = dict(ens)
 _dns3.update({"profiles": _prof_empty, "RedirectResponse": _FakeRedirect})
-extract(WEB, {"_uid", "profile_delete_endpoint"}, _dns3)
+extract(SRC, {"_uid", "profile_delete_endpoint"}, _dns3)
 _dns3["profile_delete_endpoint"](_FakeRequestUid(), eid="")
 check("★ eid 为空 → 照样调 store（把「空 id」当普通 id 处理，由 store 判它不存在）"
       "，但**绝不能**变成「删掉全部」",
@@ -1054,9 +1119,10 @@ cap.clear()
 web.update({"agent_tools": agent_tools, "PURE_TOOLS": {}})
 # _console_safe 也得带上：纯函数工具那条路会 print 工具输出，而工具输出是模型给的参数
 # 拼出来的（可能有 emoji / 生僻字），不过一遍过滤器在 GBK 控制台上会抛 UnicodeEncodeError
-extract(WEB, {"_clamp_top_k", "_generate", "run_tool", "run_tool_sync", "TOOL_SEARCH",
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "TOOL_OCEAN", "TOOL_VM", "_clamp_top_k", "_generate", "run_tool", "run_tool_sync", "TOOL_SEARCH",
               "TOOL_READ", "TOOL_TOPICS", "TOOL_ASK", "TOOL_DIRECT",
               "TOOL_CONVERT", "TOOL_CALCULATE", "TOOLS", "_parse_answer",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
               "_console_safe"}, web)
 web["PURE_TOOLS"] = {web["TOOL_CONVERT"]: agent_tools.convert_units,
                      web["TOOL_CALCULATE"]: agent_tools.calculate}
@@ -1108,8 +1174,8 @@ check("不认识单位 → 报错原样带给模型",
 r = web["run_tool_sync"](web["TOOL_CALCULATE"], {"expression": "1/0"}, "q", H)
 check("工具自己的错误也走同一条路", "除以 0" in r["tool_result"], r["tool_result"])
 
-check("工具表里有七个工具（G4 加了 list_topics，B 档加了 ask_user）",
-      len(web["TOOLS"]) == 7, list(web["TOOLS"]))
+check("工具表里有十五个工具（G4 list_topics、B 档 ask_user、海洋 ADS、虚拟机状态、上传翻页/筛行、出图、大数据三段式）",
+      len(web["TOOLS"]) == 15, list(web["TOOLS"]))
 check("纯函数工具的实现都真实存在",
       all(callable(f) for f in web["PURE_TOOLS"].values()))
 
@@ -1364,7 +1430,7 @@ print("\n=== 10e. ★★ ask_user 的限量守卫：额度用完就地降级 ===
 #   这里量的是**守卫这一层**的契约；"账记得对不对"由 test_session.py 量真身。
 
 _g = {"print": print, "applog": _spy_applog([]), "json": json}
-extract(WEB, {"_guard_ask", "_decision", "TOOL_ASK", "TOOL_SEARCH",
+extract(SRC, {"_guard_ask", "_decision", "TOOL_ASK", "TOOL_SEARCH",
               "ASK_USER_PER_SESSION"}, _g)
 
 
@@ -1460,7 +1526,7 @@ class FakeRequests:
 
 
 def load_online(api_key="sk-test", resp=None):
-    ns = {"json": json, "os": __import__("os")}   # 顶部那个 os.environ.get 要用到
+    ns = {"json": json, "re": __import__("re"), "os": __import__("os")}   # 顶部那个 os.environ.get 要用到
     extract(ONLINE, {"MAX_OUTPUT_TOKENS", "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL",
                      "DEEPSEEK_MODEL", "DEEPSEEK_TIMEOUT", "_require_key",
                      "chat", "chat_stream"}, ns)
@@ -1554,13 +1620,13 @@ class FakeStreamingResponse:
 
 
 SESS2 = FakeSessions()
-ens2 = {"json": json, "time": __import__("time"), "print": print_,
+ens2 = {"json": json, "re": __import__("re"), "time": __import__("time"), "print": print_,
         # Form("0") 这种是【默认值】—— 得返回 a[0] 才对：真实的 FastAPI 在调用方
 # 没传这个字段时，给的就是 Form(...) 里那个值，不是 None。
        "Request": FakeRequest, "Form": lambda *a, **k: (a[0] if a else None),
         "StreamingResponse": FakeStreamingResponse,
         "sessions": SESS2}
-extract(WEB, {"_uid", "think_stream_endpoint"}, ens2)
+extract(SRC, {"_uid", "think_stream_endpoint"}, ens2)
 ens2["trim_history"] = lambda h: h
 
 
@@ -1644,7 +1710,7 @@ print("\n=== 12a. 深度思考写多长：目标字数 和 token 天花板 是�
 # 只调天花板等于没调：400 token 早就够写 400 字，可提示词写着"200 字以内"，
 # 模型就老老实实写 200 字。这一节把这件事钉住，以后不用再想一遍。
 tns = {}
-extract(WEB, {"build_think_prompt", "THINK_MAX_CHARS", "THINK_MAX_TOKENS"}, tns)
+extract(SRC, {"build_think_prompt", "THINK_MAX_CHARS", "THINK_MAX_TOKENS"}, tns)
 t_chars, t_toks = tns.get("THINK_MAX_CHARS"), tns.get("THINK_MAX_TOKENS")
 check("两个常量都在（要调篇幅，就是调这两个）",
       isinstance(t_chars, int) and isinstance(t_toks, int), (t_chars, t_toks))
@@ -1652,7 +1718,7 @@ check("两个常量都在（要调篇幅，就是调这两个）",
 #   两处字面量的结局永远是漂：改了天花板忘了改提示词，模型就一直在旧篇幅里写，
 #   而代码上看不出来（"我明明调大了"）。所以钉住"必须引用"。
 check("★ 提示词里的字数引用 THINK_MAX_CHARS，不是另写一个死数字",
-      "{THINK_MAX_CHARS}" in WEB.read_text(encoding="utf-8"),
+      "{THINK_MAX_CHARS}" in _src_text(),
       "源码里找不到 {THINK_MAX_CHARS} 这个占位 —— 是不是又写死成字面量了？")
 check("天花板 ≥ 目标字数（保守按 1 字 1 token 算，模型想写满就一定写得满）",
       t_toks >= t_chars, (t_toks, t_chars))
@@ -1700,7 +1766,7 @@ def _chat_stream_raises(path):
 #    根本走不通（第一次写这一节就栽在这儿：报的是"文件里没定义"）。
 #    得顺着顶部的 ENGINE 开关，找到真正定义它的那个引擎文件。
 def _engine_file():
-    for n in ast.parse(WEB.read_text(encoding="utf-8")).body:
+    for n in ast.parse(_src_text()).body:
         if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "ENGINE" for t in n.targets):
             return ONLINE if n.value.value == "online" else LOCAL
     return None
@@ -1743,7 +1809,7 @@ mem4 = []                       # E3：每次 run_tool 收到的 memories（跟 
                                 #     因为 calls4 里那些元组的形状被老断言钉着）
 prof4 = []                      # F：同款，每次 run_tool 收到的 profile
 tpl4 = RealTemplates()
-ens4 = {"json": json, "time": __import__("time"),
+ens4 = {"json": json, "re": __import__("re"), "time": __import__("time"),
         # 端点里 print 的是中文 + 箭头，GBK 控制台不一定受得了 → 收进列表，不往外打
         "print": lambda *a, **k: prints4.append(" ".join(str(x) for x in a)),
         "Request": FakeRequest, "Form": lambda *a, **k: (a[0] if a else None),
@@ -1759,7 +1825,8 @@ ens4 = {"json": json, "time": __import__("time"),
         "RAG_CONTEXT_BUDGET": 12000,
         "ENGINE": "online",      # ★ G1：AGENT_LOOP = (ENGINE == "online")，抠常量要它
         }
-extract(WEB, {"_ev", "_frag", "_is_on", "_uid", "remember_turn",
+ens4["upload_store"] = _FakeUploadStore
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "_ev", "_frag", "_is_on", "_uid", "remember_turn",
               # ★ ask_user 的限量守卫 + 它的依赖（理由同第 8 节那处白名单）
               "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "ASK_USER_PER_SESSION",
               "_decision",
@@ -1772,6 +1839,7 @@ extract(WEB, {"_ev", "_frag", "_is_on", "_uid", "remember_turn",
               "MAX_STEPS", "AGENT_LOOP", "GATHER_TOOLS",
               "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT",   # ★ G2
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
               "OBS_MAX_CHARS", "OBS_ITEM_CHARS",
               "TOOL_READ",
               "chat_stream_endpoint"}, ens4)
@@ -1807,14 +1875,14 @@ def run_stream(tool="search_knowledge", deep_think="0", analysis="",
     ens4["think_question"] = lambda q, h=None: (calls4.append("think"), "服务端算的分析")[1]
     # ★ G1：路由多收一个 observations（循环第 2 步起非空）。桩必须**写明**这个参数名，
     #   不能用 **kw 吞 —— 端点/循环哪天把关键字写错，这里要当场 TypeError。
-    ens4["route_tool"] = lambda q, h=None, a="", observations="": (
+    ens4["route_tool"] = lambda q, h=None, a="", observations="", files_hint="": (
         calls4.append(("route", a, observations)),
         {"tool": tool, "args": {"query": "温跃层"},
          "args_json": "{}", "raw": "{}",
          "by_fallback": False})[1]
 
     def default_run(t, a, q, h, an="", stream=False, memories="", profile="",
-                    gather_only=False):
+                    gather_only=False, files=""):
         """`run_tool` 的替身。★ G1：形状得跟真身对齐 —— 循环是用
         `for ev in run_tool(..., gather_only=True)` 取数的，桩成普通函数会当场 TypeError。"""
         calls4.append(("run", t, an, stream, gather_only))
@@ -1846,9 +1914,9 @@ def run_stream(tool="search_knowledge", deep_think="0", analysis="",
     ens4["_parse_answer"] = lambda raw: raw
     # 循环最后那次生成走这两个之一（有料 → rag_prompt，没料 → chat_prompt）。
     # 桩成"记一笔 + 返回固定的 msgs"就够 —— 本节不量提示词内容。
-    ens4["rag_prompt"] = lambda q, ctx, h=None, an="", memories="", profile="": (
+    ens4["rag_prompt"] = lambda q, ctx, h=None, an="", memories="", profile="", files="": (
         calls4.append(("rag_prompt", ctx)), [{"role": "user", "content": q}])[1]
-    ens4["chat_prompt"] = lambda q, h=None, memories="", profile="": (
+    ens4["chat_prompt"] = lambda q, h=None, memories="", profile="", files="": (
         calls4.append(("chat_prompt", q)), [{"role": "user", "content": q}])[1]
 
     resp = ens4["chat_stream_endpoint"](FakeRequest(), question="温跃层怎么分层",
@@ -1963,7 +2031,7 @@ calls4.clear(); records4.clear(); degrad4.clear()
 
 
 def boom_run(t, a, q, h, an="", stream=False, memories="", profile="",
-             gather_only=False):
+             gather_only=False, files=""):
     """**取数**一上来就炸 —— 而这个桩是路由每次都吐 `search_knowledge`，
     所以炸的是**第 1 步**。
 
@@ -2069,7 +2137,7 @@ try:
     from fastapi import FastAPI, Request as _RealRequest2, Form as _RealForm2
     from fastapi.responses import StreamingResponse as _RealStream
 
-    hns = {"json": json, "time": _time, "print": lambda *a, **k: None,
+    hns = {"json": json, "re": __import__("re"), "time": _time, "print": lambda *a, **k: None,
            "Request": _RealRequest2, "Form": _RealForm2,
            "StreamingResponse": _RealStream,
            "templates": RealTemplates(), "applog": _spy_applog([]),
@@ -2082,7 +2150,8 @@ try:
            "RAG_CONTEXT_BUDGET": 12000,
            # ★ G1：AGENT_LOOP = (ENGINE == "online")，抠常量要它
            "ENGINE": "online"}
-    extract(WEB, {"_ev", "_frag", "_is_on", "_uid", "remember_turn",
+    hns["upload_store"] = _FakeUploadStore
+    extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "_ev", "_frag", "_is_on", "_uid", "remember_turn",
                   # ★ ask_user 的限量守卫 + 依赖（同上）
                   "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "ASK_USER_PER_SESSION",
                   "_decision",
@@ -2091,6 +2160,7 @@ try:
                   "MAX_STEPS", "AGENT_LOOP", "GATHER_TOOLS",
                   "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT",   # ★ G2
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
                   "OBS_MAX_CHARS", "OBS_ITEM_CHARS", "TOOL_READ",
                   "chat_stream_endpoint"}, hns)
     hns["STREAM_OK"] = True
@@ -2105,7 +2175,7 @@ try:
     hns["profile_after_turn"] = lambda uid, source_turn: None
     hns["trim_history"] = lambda h: h
     hns["think_question"] = lambda q, h=None: "服务端算的"
-    hns["route_tool"] = lambda q, h=None, a="", observations="": {
+    hns["route_tool"] = lambda q, h=None, a="", observations="", files_hint="": {
         "tool": "search_knowledge", "args": {},
         "args_json": "{}", "raw": "{}",
         "by_fallback": False}
@@ -2113,7 +2183,7 @@ try:
     seen_q = []
 
     def h_run(t, a, q, h, an="", stream=False, memories="", profile="",
-              gather_only=False):
+              gather_only=False, files=""):
         seen.append(an)
         seen_q.append(q)
         if gather_only:      # ★ G1：循环取数要的是这个形状
@@ -2135,9 +2205,9 @@ try:
         yield ("done", "温跃层一般出现在 1000 米")
     hns["_generate"] = h_generate
     hns["_parse_answer"] = lambda raw: raw
-    hns["rag_prompt"] = lambda q, ctx, h=None, an="", memories="", profile="": [
+    hns["rag_prompt"] = lambda q, ctx, h=None, an="", memories="", profile="", files="": [
         {"role": "user", "content": q}]
-    hns["chat_prompt"] = lambda q, h=None, memories="", profile="": [
+    hns["chat_prompt"] = lambda q, h=None, memories="", profile="", files="": [
         {"role": "user", "content": q}]
 
     happ = FastAPI()
@@ -2218,7 +2288,7 @@ class FakeTemplatesInto:
 
 tpl3 = FakeTemplatesInto()
 SESS3 = FakeSessions()
-ens3 = {"json": json, "time": __import__("time"), "print": print_,
+ens3 = {"json": json, "re": __import__("re"), "time": __import__("time"), "print": print_,
         # Form("0") 这种是【默认值】—— 得返回 a[0] 才对：真实的 FastAPI 在调用方
 # 没传这个字段时，给的就是 Form(...) 里那个值，不是 None。
        "Request": FakeRequest, "Form": lambda *a, **k: (a[0] if a else None),
@@ -2228,7 +2298,8 @@ ens3 = {"json": json, "time": __import__("time"), "print": print_,
         #   会以 NameError: traceback 的形式二次崩掉，把真正的错盖住。
         "traceback": __import__("traceback")}
 ens3["ENGINE"] = "online"    # ★ G1：AGENT_LOOP = (ENGINE == "online")，抠常量要它
-extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint",
+ens3["upload_store"] = _FakeUploadStore
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "_is_on", "_uid", "remember_turn", "chat_endpoint",
               "_page_context", "_profile_groups",
               # ★ ask_user 的限量守卫 + 依赖（同上）
               "_guard_ask", "TOOL_ASK", "TOOL_SEARCH", "ASK_USER_PER_SESSION",
@@ -2240,6 +2311,7 @@ extract(WEB, {"_is_on", "_uid", "remember_turn", "chat_endpoint",
               "MAX_STEPS", "AGENT_LOOP", "GATHER_TOOLS",
               "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT",   # ★ G2
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
               "OBS_MAX_CHARS", "OBS_ITEM_CHARS", "TOOL_READ"}, ens3)
 ens3["trim_by_blocks"] = _cb_g1.trim_by_blocks
 ens3["render_context"] = _cb_g1.render_context
@@ -2260,7 +2332,7 @@ ens3.update({
     # ★ G1：路由多收一个 observations。★ 这里桩的是 **convert_units**（非取数工具）——
     #   循环的第一分支就是"模型选了不取数的工具 → 原样透传 run_tool"，
     #   本节整条走的就是那一支，所以顺便把这条不变式也钉住了。
-    "route_tool": lambda q, h=None, a="", observations="": (
+    "route_tool": lambda q, h=None, a="", observations="", files_hint="": (
         calls3.append(("route", a)),
         {"tool": "convert_units",
          "args": {"value": 20, "from_unit": "节", "to_unit": "km/h"},
@@ -2268,7 +2340,7 @@ ens3.update({
     # ★ G1：端点不再调 run_tool_sync（那是测试夹具 + 老路的参照实现），改由循环
     #   `for ev in run_tool(...)` 驱动 —— 桩必须换成**生成器**的形状。
     "run_tool": lambda t, a, q, h, an="", stream=False, memories="", profile="",
-    gather_only=False: (
+    gather_only=False, files="": (
         calls3.append(("run", t, an)),
         iter([{"type": "delta", "text": "20 节等于 37.04 km/h"},
               {"type": "done", "chunks": [], "answer": "20 节等于 37.04 km/h",
@@ -2527,12 +2599,12 @@ function el(id) { return document.getElementById(id); }
 function qel(s) { return document.querySelector(s); }
 
 /* 按 URL 分派的假 fetch：新版一次提交会先后发两个请求（/chat/think 和
-   /chat/stream），单一 impl 喂不动了。routes[url] = {text} | {reject:true} | {status:500}
+   /chat/stream），单一 impl 喂不动了。routers[url] = {text} | {reject:true} | {status:500}
    text 为 null / 缺省 = 这条流一个字节都没有，直接 EOF。 */
-function useRoutes(routes) {
+function useRoutes(routers) {
   useFetch(function (url, o) {
     FETCHES.push({ url: url, body: (o && o.body) ? o.body.toString() : "" });
-    var r = routes[url];
+    var r = routers[url];
     if (!r) throw new Error("没给 " + url + " 准备假响应");
     if (r.reject) return Promise.reject(new Error("连接被重置"));
     if (r.status && r.status !== 200) return Promise.resolve({ ok: false, status: r.status, body: null });
@@ -2546,7 +2618,7 @@ function useRoutes(routes) {
       } }; } }
     });
   });
-  return routes;
+  return routers;
 }
 
 /* 发出去的请求体读着方便：表单编码过，decoded 之后才看得见中文。
@@ -2668,7 +2740,7 @@ var ROUTES_OK = {"/chat/think": {text: THINK_OK}, "/chat/stream": {text: ANS_OK}
 
 async function scenario_full_stream() {
   reset();
-  var routes = useRoutes({"/chat/think": {text: THINK_OK}, "/chat/stream": {text: ANS_OK}});
+  var routers = useRoutes({"/chat/think": {text: THINK_OK}, "/chat/stream": {text: ANS_OK}});
   var ev = fireSubmit();
   jcheck("开关打开 + 浏览器支持 → 拦下这次提交", ev.prevented === true);
   await settle();
@@ -2898,9 +2970,9 @@ async function scenario_switch_off() {
    代价也变了，写在这儿备查：/chat/stream 那条路已经 take_analysis 取走过一次，
    所以退回 /chat 时服务端手上没有分析，会自己再算一遍（多花一次模型调用）。
    这是**故意的**取舍，理由见 main_web.py 里 take_analysis 那段注释。 */
-async function scenario_fallback(name, routes) {
+async function scenario_fallback(name, routers) {
   reset();
-  useRoutes(routes);
+  useRoutes(routers);
   var ev = fireSubmit();
   await settle();
   jcheck(name + "：拦下了提交（进的是流式那条路）", ev.prevented === true);
@@ -3078,7 +3150,7 @@ _BM25_POOL_PROD = _const_from(BASE / "ingest" / "OREantest.py", "BM25_POOL_PROD"
 # 会在这里当场变红，而不是等真出故障时才发现日志里什么都没有。
 degraded_notes = []
 
-c1 = {"json": json, "time": __import__("time"), "print": print,
+c1 = {"json": json, "re": __import__("re"), "time": __import__("time"), "print": print,
       "build_context": _real_build, "recall_for": _real_recall,
       "RAG_CONTEXT_BUDGET": 12000,
       # 真实运行时它来自 `from OREantest import *`；这里是把 rag_pipeline 抠出来跑，
@@ -3092,7 +3164,7 @@ c1 = {"json": json, "time": __import__("time"), "print": print,
           "log_event": staticmethod(lambda *a, **k: None),
       }),
       }
-extract(WEB, {"rag_pipeline"}, c1)
+extract(SRC, {"rag_pipeline"}, c1)
 
 # 一份"同一道题连号 4 块 + 另一道题 1 块"的候选：连号那 4 块必须拼成 1 份
 FAKE_HITS = ([{"id": 1000 + i, "title": "温跃层是什么", "text": f"段{i}",
@@ -3212,7 +3284,7 @@ class FakeThread:
 mns = {"memory_store": _ms, "memories": MSTORE, "chat": _fake_chat,
        "applog": _spy_applog(DEG16), "print": print,
        "threading": type("T", (), {"Thread": FakeThread})()}
-extract(WEB, {"_extract_memories", "remember_turn"}, mns)
+extract(SRC, {"_extract_memories", "remember_turn"}, mns)
 mns["MEMORY_ENABLED"] = True
 
 # ---- 正常：模型抽出两条 ----
@@ -3377,15 +3449,17 @@ g1["applog"] = _spy_applog(G1APP)
 g1["trim_by_blocks"] = _cb_g1.trim_by_blocks
 g1["render_context"] = _cb_g1.render_context
 g1["RAG_CONTEXT_BUDGET"] = 12000
-extract(WEB, {"agent_loop", "_merge_observations", "_router_observation_block",
+extract(SRC, {"TOOL_FILTER", "TOOL_UPLOAD", "TOOL_CHART", "agent_loop", "_merge_observations", "_router_observation_block",
               "MAX_STEPS", "AGENT_LOOP", "GATHER_TOOLS",
               # ★ G2：动作工具分账 + 动作结果渲染
               "ACTION_TOOLS", "LOOP_TOOLS", "MAX_ACTION_STEPS", "_render_action_block",
               "TOOL_CALCULATE", "TOOL_CONVERT", "_render_action_block",
+              "TOOL_BIGDATA_PROCESS", "TOOL_BIGDATA_STATUS", "TOOL_BIGDATA_RESULT",
               "OBS_MAX_CHARS", "OBS_ITEM_CHARS",
               # route_tool 真身要用这几个（web 里已经有 build_router_prompt/TOOLS/
               # _router_history_block/TOOL_*，缺的是下面这几个）
-              "OCEAN_HINTS", "ROUTER_MAX_TOKENS", "_decision"}, g1)
+              "OCEAN_HINTS", "BIGDATA_HINTS", "_fallback_route",
+              "ROUTER_MAX_TOKENS", "_decision"}, g1)
 # 路由那条路走**真 route_tool**（本节要量"第 1 步的提示词逐字没变"，那就得看
 # 真函数吐出来的 msgs，不能在桩上量）。模型那一步换成 spy：记下 msgs、返回我们要的 JSON。
 G1REPLY = []          # 每一步路由"模型吐什么"；用光了就给服务端最想看到的那个出口
@@ -3427,12 +3501,12 @@ def _spy_rag_pipeline(q, top_k=8):
               "ids": [100 + n], "text": "正文"}], "CTX", "rerank")
 
 
-def _spy_rag_prompt(q, ctx, h=None, an="", memories="", profile=""):
+def _spy_rag_prompt(q, ctx, h=None, an="", memories="", profile="", files=""):
     G1CTX.append(ctx)
     return [{"role": "user", "content": "x"}]
 
 
-def _spy_chat_prompt(q, h=None, memories="", profile=""):
+def _spy_chat_prompt(q, h=None, memories="", profile="", files=""):
     G1CTX.append("<闲聊>")
     return [{"role": "user", "content": "x"}]
 
@@ -3461,15 +3535,15 @@ READ7 = '{"tool": "read_document", "args": {"title": "资料1"}}'
 DIRECT7 = '{"tool": "direct_answer", "args": {}}'
 
 # ---- 1. 签名 ----
-_args, _ = sig(WEB, "route_tool")
+_args, _ = sig(SRC, "route_tool")
 check("route_tool 收了 observations（★ 空串时不许改变行为，下一组断言钉它）",
-      _args == ["user_query", "history_msgs", "analysis", "observations"], _args)
-_args, _ = sig(WEB, "run_tool")
-check("run_tool 末端多了 gather_only", _args[-1] == "gather_only", _args)
-_args, _defs = sig(WEB, "agent_loop")
+      _args == ["user_query", "history_msgs", "analysis", "observations", "files_hint"], _args)
+_args, _ = sig(SRC, "run_tool")
+check("run_tool 末端多了 gather_only / files", _args[-2:] == ["gather_only", "files"], _args)
+_args, _defs = sig(SRC, "agent_loop")
 check("agent_loop 签名（guard = ask_user 限量守卫，steps = 交给调用方持有的记账列表）",
       _args == ["user_query", "history_msgs", "analysis", "memories", "profile",
-                "stream", "guard", "steps"], _args)
+                "stream", "guard", "steps", "files", "files_hint"], _args)
 _names = set(g1["agent_loop"].__code__.co_names)
 check("★★ 循环喂给路由器的观测来自 _router_observation_block（压不压是循环的事，"
       "路由是个无状态纯决策体）", "_router_observation_block" in _names, sorted(_names))

@@ -1,0 +1,25 @@
+﻿{# ============================================================================
+   数据图卡片（2026-11-30）—— 聊天里"模型调用 chart_metric"时插在回答**前面**。
+
+   为什么这张卡只有骨架、没有 option：
+     option 有几十 KB（7 张图加起来更大），塞进流式事件的 JSON 里会把一条事件撑肿；
+     更关键的是**渲染必须发生在元素进 DOM 之后** —— innerHTML 插进去的那一刻元素宽高
+     还是 0，ECharts 画出来是一片空白（这个坑在别处踩过）。
+     所以前端拿 data-chart-metric 再单独请求 /charts/one，插进 DOM 后再 init。
+
+   ★ data-chart-metric 是契约：index.html 第十六节按它找卡片、按它取数。
+     改属性名就得同步改那边的 querySelectorAll。
+   ============================================================================ #}
+{% if metric %}
+<div class="sec chart-sec">
+    <h3>📊 数据图</h3>
+    <div class="chart-card inline">
+        <div class="chart-card-head">
+            <span class="chart-card-title">正在取数…</span>
+            <span class="chart-card-sub"></span>
+        </div>
+        <div class="chart-canvas" data-chart-metric="{{ metric }}" style="height:320px"></div>
+        <p class="chart-note"></p>
+    </div>
+</div>
+{% endif %}

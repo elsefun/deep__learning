@@ -361,7 +361,9 @@ print("\n=== 9. ★★ F 的纪律：每个读出口都钉死在唯一一个函�
 #    它不报错、不崩溃，只是」回答怎么好像变了「，属于最难查的那一类。
 #    用 AST 而不是正则：正则只能看」出现过没有「，分不出**调用点在哪个函数里**，
 #    而这里要钉的恰恰是」在哪个函数里「。
-_main_src = (BASE / "main_web.py").read_text(encoding="utf-8")
+# ★ 2026-12 重构：画像读取/让路的实现分散在 main_web.py 与 app/ 下，扫整棵树
+_SRC_PATHS = [BASE / "main_web.py"] + sorted((BASE / "app").rglob("*.py"))
+_main_src = "\n".join(p.read_text(encoding="utf-8") for p in _SRC_PATHS if p.exists())
 
 # 方法 → 唯一允许调用它的那个函数。
 # ★ 跟计划里写的一处偏差：`keys` 不在 `memory_context` 里，在 `_drop_profile_overlap` 里 ——
@@ -398,7 +400,7 @@ def _method_calls(src, var="profiles"):
 
 _calls = _method_calls(_main_src)
 _hit = sorted({a for a, _, _ in _calls})
-check("★ main_web.py 对 profiles 只调这几种方法（白名单，多一个都要先想清楚）",
+check("★ 全部源码里，对 profiles 只调这几种方法（白名单，多一个都要先想清楚）",
       set(_hit) <= set(PINNED), sorted(set(_hit) - set(PINNED)))
 for _m, _allowed in sorted(PINNED.items()):
     _spots = [(fn, ln) for a, fn, ln in _calls if a == _m]
@@ -411,9 +413,15 @@ for _m, _allowed in sorted(PINNED.items()):
 check("★ 清单列全了：PINNED 里的每个方法都真的被调用过（不是写了条永不生效的规矩）",
       set(PINNED) <= set(_hit), sorted(set(PINNED) - set(_hit)))
 
-_imports = [l for l in _main_src.splitlines()
-            if l.strip().startswith(("import profile_store", "from core import profile_store"))]
-check("★ profile_store 只被 import 了一次（两份实现必然漂移）", len(_imports) == 1, _imports)
+def _imports_profile_store(line):
+    t = line.strip()
+    return t.startswith(("import ", "from ")) and "profile_store" in t
+
+_import_files = sorted({p.name for p in _SRC_PATHS if p.exists()
+                        and any(_imports_profile_store(l)
+                                for l in p.read_text(encoding="utf-8").splitlines())})
+check("★ profile_store 只在共享层被 import（runtime + 画像服务），没有第三处",
+      _import_files == ["profile.py", "runtime.py"], _import_files)
 check("★ profile_store.py 里没有 `def norm_key`（复用 memory_store 的，不是抄一份）",
       "def norm_key" not in (BASE / "core" / "profile_store.py").read_text(encoding="utf-8"))
 # ★ 查**真的 import 语句**（走 AST），不是查文本 —— profile_store.py 的注释里
@@ -432,7 +440,7 @@ check("★ profile_store.py 是纯模块：没 import main_web / pymilvus / tran
 
 # ============================================================
 print("\n=== 10. profile_context：唯一注入读出口的行为 ===")
-# 用真身跑：把 main_web.py 里那个函数 AST 抠出来，喂一个假命名空间
+# 用真身跑：把 app/services/profile.py 里那个函数 AST 抠出来，喂一个假命名空间
 class _FakeProfiles:
     def __init__(self, eff=None, boom=False):
         self.eff, self.boom, self.calls = eff or {}, boom, []
@@ -464,7 +472,7 @@ def _extract_fn(path, name, ns, *more):
 def _pc(eff=None, boom=False):
     _l = _SpyLog()
     ns = {"profiles": _FakeProfiles(eff, boom), "applog": _l, "profile_store": profile_store}
-    _extract_fn(BASE / "main_web.py", "profile_context", ns)
+    _extract_fn(BASE / "app" / "services" / "profile.py", "profile_context", ns)
     return ns["profile_context"], _l
 
 

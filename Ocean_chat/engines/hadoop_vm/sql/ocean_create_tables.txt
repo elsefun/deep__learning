@@ -1,0 +1,397 @@
+===== ods_temperature =====
+CREATE EXTERNAL TABLE `ods_temperature`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/temperature'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919835')
+===== ods_salinity =====
+CREATE EXTERNAL TABLE `ods_salinity`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/salinity'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919835')
+===== ods_heat_content =====
+CREATE EXTERNAL TABLE `ods_heat_content`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/heat_content'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919836')
+===== ods_ocean_current =====
+CREATE EXTERNAL TABLE `ods_ocean_current`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `u` double, 
+  `v` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/ocean_current'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919836')
+===== ods_dissolved_oxygen =====
+CREATE EXTERNAL TABLE `ods_dissolved_oxygen`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/dissolved_oxygen'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919836')
+===== ods_fishing_vessels =====
+CREATE EXTERNAL TABLE `ods_fishing_vessels`(
+  `mmsi` bigint, 
+  `year` int, 
+  `flag_ais` string, 
+  `flag_reg` string, 
+  `flag_gfw` string, 
+  `vessel_class` string, 
+  `vessel_class_score` double, 
+  `self_reported_length_m` double, 
+  `length_m` double, 
+  `engine_power_kw` double, 
+  `tonnage_gt` double, 
+  `tonnage_gt_registry` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/fishing_vessels'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919836')
+===== ods_fishing_daily =====
+CREATE EXTERNAL TABLE `ods_fishing_daily`(
+  `date` string, 
+  `cell_ll_lat` double, 
+  `cell_ll_lon` double, 
+  `mmsi` bigint, 
+  `hours` double, 
+  `fishing_hours` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/fishing_daily'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788919836')
+===== ods_temp_profile_lon130 =====
+CREATE EXTERNAL TABLE `ods_temp_profile_lon130`(
+  `lat` double, 
+  `lon` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/temp_profile_lon130'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788951849')
+===== ods_temp_profile_lat30 =====
+CREATE EXTERNAL TABLE `ods_temp_profile_lat30`(
+  `lat` double, 
+  `lon` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/temp_profile_lat30'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788951850')
+===== ods_salinity_profile_lon130 =====
+CREATE EXTERNAL TABLE `ods_salinity_profile_lon130`(
+  `lat` double, 
+  `lon` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/salinity_profile_lon130'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788951850')
+===== ods_salinity_profile_lat30 =====
+CREATE EXTERNAL TABLE `ods_salinity_profile_lat30`(
+  `lat` double, 
+  `lon` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+WITH SERDEPROPERTIES ( 
+  'field.delim'=',', 
+  'serialization.format'=',') 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/hdfs/ocean/ods/salinity_profile_lat30'
+TBLPROPERTIES (
+  'skip.header.line.count'='1', 
+  'transient_lastDdlTime'='1788951850')
+===== dwd_fishing_vessels =====
+CREATE TABLE `dwd_fishing_vessels`(
+  `mmsi` bigint, 
+  `year` int, 
+  `flag_ais` string, 
+  `flag_reg` string, 
+  `flag_gfw` string, 
+  `vessel_class` string, 
+  `vessel_class_score` double, 
+  `self_reported_length_m` double, 
+  `length_m` double, 
+  `engine_power_kw` double, 
+  `tonnage_gt` double, 
+  `tonnage_gt_registry` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dwd_fishing_vessels'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788938719')
+===== dwd_fishing_daily =====
+CREATE TABLE `dwd_fishing_daily`(
+  `date` string, 
+  `cell_ll_lat` double, 
+  `cell_ll_lon` double, 
+  `mmsi` bigint, 
+  `hours` double, 
+  `fishing_hours` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dwd_fishing_daily'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788938875')
+===== dwd_temperature =====
+CREATE TABLE `dwd_temperature`(
+  `time_month` string, 
+  `lat` double, 
+  `lon` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dwd_temperature'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788938568')
+===== dwd_salinity_profile_clean =====
+CREATE TABLE `dwd_salinity_profile_clean`(
+  `section` string, 
+  `coord` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.ql.io.orc.OrcSerde' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dwd_salinity_profile_clean'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788952212')
+===== dwd_temp_profile_clean =====
+CREATE TABLE `dwd_temp_profile_clean`(
+  `section` string, 
+  `coord` double, 
+  `depth` double, 
+  `value` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.ql.io.orc.OrcSerde' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dwd_temp_profile_clean'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788952061')
+===== dws_temp_year =====
+CREATE TABLE `dws_temp_year`(
+  `year` string, 
+  `avg_temp` double, 
+  `min_temp` double, 
+  `max_temp` double, 
+  `grid_count` bigint)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dws_temp_year'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788949221')
+===== dws_vessel_year =====
+CREATE TABLE `dws_vessel_year`(
+  `year` int, 
+  `count` bigint, 
+  `avg_length` double, 
+  `avg_power` double, 
+  `avg_tonnage` double)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.serde2.lazy.LazySimpleSerDe' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.mapred.TextInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dws_vessel_year'
+TBLPROPERTIES (
+  'transient_lastDdlTime'='1788949302')
+===== dws_temp_profile_layer =====
+CREATE TABLE `dws_temp_profile_layer`(
+  `section` string, 
+  `layer` string, 
+  `avg_temp` double, 
+  `min_temp` double, 
+  `max_temp` double, 
+  `cnt` bigint)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.ql.io.orc.OrcSerde' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dws_temp_profile_layer'
+TBLPROPERTIES (
+  'spark.sql.create.version'='2.2 or prior', 
+  'spark.sql.sources.schema.numParts'='1', 
+  'spark.sql.sources.schema.part.0'='{"type":"struct","fields":[{"name":"section","type":"string","nullable":true,"metadata":{}},{"name":"layer","type":"string","nullable":true,"metadata":{}},{"name":"avg_temp","type":"double","nullable":true,"metadata":{}},{"name":"min_temp","type":"double","nullable":true,"metadata":{}},{"name":"max_temp","type":"double","nullable":true,"metadata":{}},{"name":"cnt","type":"long","nullable":true,"metadata":{}}]}', 
+  'transient_lastDdlTime'='1788953322')
+===== dws_salinity_profile_layer =====
+CREATE TABLE `dws_salinity_profile_layer`(
+  `section` string, 
+  `layer` string, 
+  `avg_salinity` double, 
+  `min_salinity` double, 
+  `max_salinity` double, 
+  `cnt` bigint)
+ROW FORMAT SERDE 
+  'org.apache.hadoop.hive.ql.io.orc.OrcSerde' 
+STORED AS INPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcInputFormat' 
+OUTPUTFORMAT 
+  'org.apache.hadoop.hive.ql.io.orc.OrcOutputFormat'
+LOCATION
+  'hdfs://mycluster/user/hive/warehouse/ocean.db/dws_salinity_profile_layer'
+TBLPROPERTIES (
+  'spark.sql.create.version'='2.2 or prior', 
+  'spark.sql.sources.schema.numParts'='1', 
+  'spark.sql.sources.schema.part.0'='{"type":"struct","fields":[{"name":"section","type":"string","nullable":true,"metadata":{}},{"name":"layer","type":"string","nullable":true,"metadata":{}},{"name":"avg_salinity","type":"double","nullable":true,"metadata":{}},{"name":"min_salinity","type":"double","nullable":true,"metadata":{}},{"name":"max_salinity","type":"double","nullable":true,"metadata":{}},{"name":"cnt","type":"long","nullable":true,"metadata":{}}]}', 
+  'transient_lastDdlTime'='1788953323')

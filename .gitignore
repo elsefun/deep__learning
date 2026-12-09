@@ -120,10 +120,20 @@ Ocean_chat/engines/Ocean_RAG_online.py
 Facedemo/
 mlp_cnn_rnn/
 yueqian_yolo/
-全栈学习/
+fastapi_learn/
 架构学习/
 实践课资料/
 RAG_agent/
 git-cheatsheet.md
 NLP/*
 !NLP/lianshuo/
+
+# 重构期间的本地备份，不入库
+*.bak.*
+
+# --- 一次性 VM 诊断脚本（各脚本里带内网口令，且只是本地调试工具，不入库）---
+Ocean_chat/engines/hadoop_vm/vm_*.py
+Ocean_chat/engines/hadoop_vm/sql/*.bak
+# 训练日志 / 导出文档（大且含本机信息）
+NLP/lianshuo/pack_full.log
+Ocean_chat/docs/*.docx
