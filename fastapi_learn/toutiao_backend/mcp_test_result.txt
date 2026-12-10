@@ -1,0 +1,152 @@
+握手成功 | server=toutiao-news | 协议=2025-11-25
+
+=== 工具清单 ===
+- list_categories
+    说明: 列出全部新闻分类及其 id。
+    参数: 无
+- search_news
+    说明: 按关键词搜索新闻，可按分类过滤。
+    参数: ['keyword', 'category_id', 'limit']
+
+=== 调用 1: list_categories ===
+（返回 8 项, is_error=False）
+  [1] {
+  "id": 1,
+  "name": "头条"
+}
+  [2] {
+  "id": 2,
+  "name": "社会"
+}
+  [3] {
+  "id": 3,
+  "name": "国内"
+}
+  [4] {
+  "id": 4,
+  "name": "国际"
+}
+  [5] {
+  "id": 5,
+  "name": "娱乐"
+}
+  [6] {
+  "id": 6,
+  "name": "体育"
+}
+  [7] {
+  "id": 7,
+  "name": "科技"
+}
+  [8] {
+  "id": 8,
+  "name": "财经"
+}
+
+=== 调用 2: search_news(keyword='科技', limit=3) ===
+（返回 3 项, is_error=False）
+  [1] {
+  "id": 401,
+  "title": "中国科技创新投入加大",
+  "author": "Innovation Analyst",
+  "views": 16300,
+  "category_id": 8,
+  "publish_time": "2023-08-21 12:10"
+}
+  [2] {
+  "id": 394,
+  "title": "全球金融科技投资活跃",
+  "author": "FinTech Analyst",
+  "views": 17100,
+  "category_id": 8,
+  "publish_time": "2023-08-14 14:25"
+}
+  [3] {
+  "id": 357,
+  "title": "A股科技板块集体上涨",
+  "author": "Stock Analyst",
+  "views": 19800,
+  "category_id": 8,
+  "publish_time": "2023-08-08 15:05"
+}
+
+=== 调用 3: search_news(category_id=7, limit=3) 不带关键词 ===
+（返回 3 项, is_error=False）
+  [1] {
+  "id": 330,
+  "title": "中国建成全球首个AI城市",
+  "author": "Dr. Liu",
+  "views": 5270,
+  "category_id": 7,
+  "publish_time": "2023-08-31 08:30"
+}
+  [2] {
+  "id": 329,
+  "title": "微软发布AI教育平台",
+  "author": "Dr. Johnson",
+  "views": 4620,
+  "category_id": 7,
+  "publish_time": "2023-08-30 11:40"
+}
+  [3] {
+  "id": 328,
+  "title": "特斯拉发布AI芯片Dojo",
+  "author": "Dr. Wang",
+  "views": 5410,
+  "category_id": 7,
+  "publish_time": "2023-08-29 17:05"
+}
+
+=== 调用 4: 故意传 limit=100，验证硬上限是不是 5 条 ===
+（返回 5 项, is_error=False）
+  [1] {
+  "id": 51,
+  "title": "哈尔滨市2025年\"冰城好人\"先进事迹发布",
+  "author": "黑龙江日报",
+  "views": 8901,
+  "category_id": 2,
+  "publish_time": "2025-09-22 10:30"
+}
+  [2] {
+  "id": 52,
+  "title": "2025\"感动上海\"年度人物揭晓",
+  "author": "澎湃新闻",
+  "views": 12700,
+  "category_id": 2,
+  "publish_time": "2025-09-22 09:15"
+}
+  [3] {
+  "id": 53,
+  "title": "社区开展老年人数字技能培训",
+  "author": "社区报",
+  "views": 4500,
+  "category_id": 2,
+  "publish_time": "2025-09-21 14:20"
+}
+  [4] {
+  "id": 54,
+  "title": "志愿者开展河流清洁行动",
+  "author": "环保在线",
+  "views": 5200,
+  "category_id": 2,
+  "publish_time": "2025-09-20 11:00"
+}
+  [5] {
+  "id": 102,
+  "title": "新疆大石峡水利枢纽工程正式下闸蓄水",
+  "author": "央视新闻",
+  "views": 11201,
+  "category_id": 3,
+  "publish_time": "2025-09-20 09:46"
+}
+
+=== 调用 5: 故意传 limit=0，验证会不会被钳成 1 条 ===
+（返回 1 项, is_error=False）
+  [1] {
+  "id": 51,
+  "title": "哈尔滨市2025年\"冰城好人\"先进事迹发布",
+  "author": "黑龙江日报",
+  "views": 8901,
+  "category_id": 2,
+  "publish_time": "2025-09-22 10:30"
+}

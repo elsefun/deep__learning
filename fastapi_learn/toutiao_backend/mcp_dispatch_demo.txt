@@ -1,0 +1,23 @@
+① 拉回来的工具清单:
+   list_categories  参数=[]
+   search_news  参数=['keyword', 'category_id', 'limit']
+
+② 模型吐出的（这里是假的，真实时来自 API 返回）:
+   name      = search_news
+   arguments = {"keyword": "科技", "limit": 3}   ← 注意这是字符串
+
+③ json.loads 之后 args = {'keyword': '科技', 'limit': 3}   （现在才是 dict，能 **args 展开）
+
+④ session.call_tool 返回的对象类型: CallToolResult
+   有几个 content 块: 3
+   第一块的前 100 字: {
+  "id": 401,
+  "title": "中国科技创新投入加大",
+  "author": "Innovation Analyst",
+  "views": 16300,
+  "categ
+
+⑤ 回填给模型的消息:
+   {"role": "tool", "tool_call_id": "call_abc123", "content": "{\n  \"id\": 401,\n  \"title\": \"中国科技创新投入加大\",\n  \"author\": \"Innovation Analyst\",\n  \"views\": 16300,\n  \"category_id\": 8,\n  \"publ...
+
+   共 2 条 messages，现在可以再调一次 call_model 了

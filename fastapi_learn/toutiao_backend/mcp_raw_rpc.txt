@@ -1,0 +1,39 @@
+=== ① initialize 握手 ===
+→ 我发给它: {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw-test", "version": "0"}}}
+← 它回给我: {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"prompts":{"listChanged":false},"resources":{"listChanged":false,"subscribe":false},"tools":{"listChanged":false}},"protocolVersion":"2025-11-25","serverInfo":{"name":"toutiao-news","version":""}}}
+
+=== ② 通知它我准备好了（不需要回复）===
+→ 我发给它: {"jsonrpc": "2.0", "method": "notifications/initialized"}
+
+=== ③ tools/list 问有哪些工具 ===
+→ 我发给它: {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+← 它回给我: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"description":"列出全部新闻分类及其 id。\n\n        当用户问「有哪些分类」「一共几个频道」时调用。\n        返回示例：[{\"id\": 7, \"name\": \"科技\"}, ...]\n        ","inputSchema":{"properties":{},"type":"object","title":"list_categoriesArguments"},"name":"list_categories","outputSchema":{"properties":{"result":{"items":{"additionalProperties":true,"type":"object"},"title":"Result","type":"array"}},"required":["result"],"type":"object","title":"list_categoriesOutput"}},{"description":"按关键词搜索新闻，可按分类过滤。\n\n    Args:\n        keyword: 关键词，对新闻标题做模糊匹配（标题含这个词就算命中）。留空表示不按关键词过滤\n        category_id: 分类 id，传 0 表示不限分类。可先调 list_categories 拿 id\n        limit: 最多返回几条，默认 5。服务端硬上限 5 条，也不支持翻页\n    ","inputSchema":{"properties":{"keyword":{"default":"","title":"Keyword","type":"string"},"category_id":{"default":0,"title":"Category Id","type":"integer"},"limit":{"default":5,"title":"Limit","type":"integer"}},"type":"object","title":"search_newsArguments"},"name":"search_news","outputSchema":{"properties":{"result":{"items":{"additionalProperties":true,"type":"object"},"title":"Result","type":"array"}},"required":["result"],"type":"object","title":"search_newsOutput"}}]}}
+    工具: list_categories  参数: []
+    工具: search_news  参数: ['keyword', 'category_id', 'limit']
+
+=== ④ tools/call 调 search_news ===
+→ 我发给它: {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search_news", "arguments": {"keyword": "科技"}}}
+← 它回给我: {"jsonrpc":"2.0","id":3,"result":{"content":[{"text":"{\n  \"id\": 401,\n  \"title\": \"中国科技创新投入加大\",\n  \"author\": \"Innovation Analyst\",\n  \"views\": 16300,\n  \"category_id\": 8,\n  \"publish_time\": \"2023-08-21 12:10\"\n}","type":"text"},{"text":"{\n  \"id\": 394,\n  \"title\": \"全球金融科技投资活跃\",\n  \"author\": \"FinTech Analyst\",\n  \"views\": 17100,\n  \"category_id\": 8,\n  \"publish_time\": \"2023-08-14 14:25\"\n}","type":"text"},{"text":"{\n  \"id\": 357,\n  \"title\": \"A股科技板块集体上涨\",\n  \"author\": \"Stock Analyst\",\n  \"views\": 19800,\n  \"category_id\": 8,\n  \"publish_time\": \"2023-08-08 15:05\"\n}","type":"text"}],"isError":false,"structuredContent":{"result":[{"id":401,"title":"中国科技创新投入加大","author":"Innovation Analyst","views":16300,"category_id":8,"publish_time":"2023-08-21 12:10"},{"id":394,"title":"全球金融科技投资活跃","author":"FinTech Analyst","views":17100,"category_id":8,"publish_time":"2023-08-14 14:25"},{"id":357,"title":"A股科技板块集体上涨","author":"Stock Analyst","views":19800,"category_id":8,"publish_time":"2023-08-08 15:05"}]}}}
+    结果: {
+  "id": 401,
+  "title": "中国科技创新投入加大",
+  "author": "Innovation Analyst",
+  "views": 16300,
+  "category_id": 8,
+  "publi
+    结果: {
+  "id": 394,
+  "title": "全球金融科技投资活跃",
+  "author": "FinTech Analyst",
+  "views": 17100,
+  "category_id": 8,
+  "publish_
+    结果: {
+  "id": 357,
+  "title": "A股科技板块集体上涨",
+  "author": "Stock Analyst",
+  "views": 19800,
+  "category_id": 8,
+  "publish_ti
+
+(子进程已退出)

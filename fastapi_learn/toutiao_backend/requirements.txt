@@ -1,0 +1,38 @@
+# toutiao_backend 依赖清单
+# 用法：pip install -r requirements.txt
+#
+# 说明：不锁死版本，装当期可用的最新；括号里是本地 Windows 环境已验证的版本，
+#      仅用于排查"为什么我这边能跑那边不能跑"，不作为约束写进依赖。
+#
+# 为什么某些包不在这个列表里：
+#   pydantic / starlette  —— fastapi 的强制依赖，装 fastapi 时会自动带，
+#                            显式列出反而容易和 fastapi 要求的最低版本打架。
+#   pymysql               —— 连接串是 mysql+aiomysql（纯异步），用不到同步驱动。
+#   openpyxl              —— 只有 models/history.py 第一行一句没用到的 import，
+#                            删掉那行就不需要装。
+
+# ---- Web 框架 ----
+fastapi                 # (本地 0.141.1)
+uvicorn[standard]       # (本地 0.52.4)  [standard] 会带 uvloop/httptools，Linux 上吞吐明显更高
+
+# ---- 数据库：异步 ORM ----
+sqlalchemy[asyncio]     # (本地 2.0.52)  [asyncio] 会带 greenlet，异步模式必需
+aiomysql                # (本地 0.3.2)   对应连接串里的 mysql+aiomysql
+
+# ---- 缓存 ----
+redis                   # (本地 8.2.0)   redis.asyncio 就来自这个包
+
+# ---- HTTP 客户端（调 DeepSeek 接口）----
+httpx                   # (本地 0.28.1)
+
+# ---- 密码哈希 ----
+bcrypt                  # (本地 5.0.0)
+
+# ---- 环境变量 ----
+python-dotenv           # (本地 1.2.3)
+
+# ---- 表单解析（FastAPI 处理 form-data 需要）----
+python-multipart        # (本地 0.0.32)
+
+# ---- 可选：MCP server（单独进程，主服务不需要）----
+# mcp                   # (本地 2.3.0)  只有 python mcp_server.py / mcp_selftest.py 才用到

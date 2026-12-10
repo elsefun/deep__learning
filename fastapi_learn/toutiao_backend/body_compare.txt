@@ -1,0 +1,94 @@
+=== 情况 A：只有本地 tools.py ===
+请求体顶层字段: ['model', 'messages', 'stream', 'thinking', 'tools']
+tools 在 messages 里面吗？  False  ← False 就说明是平级
+tools 数组长度: 1
+tools 里第一个名字: list_categories
+
+=== 情况 B：本地 + MCP（拼在一起） ===
+请求体顶层字段: ['model', 'messages', 'stream', 'thinking', 'tools']
+tools 数组长度: 3
+所有工具名: ['list_categories', 'list_categories', 'search_news']
+
+=== 两份请求体，除了 tools 数组，其余字段一模一样吗 ===
+A 的字段: ['model', 'messages', 'stream', 'thinking', 'tools']
+B 的字段: ['model', 'messages', 'stream', 'thinking', 'tools']
+字段完全相同: True
+messages 完全相同: True
+model 完全相同: True
+
+=== 结论 ===
+模型收到的 body 结构没有任何变化，
+唯一变化是 tools 这个数组里多了几条。
+对模型来说，「多了一个能用的函数」，跟它来自本地还是 MCP，毫无区别。
+
+=== 实际会发出去的 JSON 长这样（tools 截断显示） ===
+{
+  "model": "deepseek-flash",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是新闻助手"
+    },
+    {
+      "role": "user",
+      "content": "帮我查一下科技新闻"
+    }
+  ],
+  "stream": false,
+  "thinking": {
+    "type": "disabled"
+  },
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "list_categories",
+        "description": "列出全部新闻分类及其 id。当用户问有哪些分类、或需要按分类查新闻时调用。...",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "list_categories",
+        "description": "列出全部新闻分类及其 id。\n\n        当用户问「有哪些分类」「一共几个...",
+        "parameters": {
+          "properties": {},
+          "type": "object",
+          "title": "list_categoriesArguments"
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "search_news",
+        "description": "按关键词搜索新闻，可按分类过滤。\n\n    Args:\n        keyw...",
+        "parameters": {
+          "properties": {
+            "keyword": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            },
+            "category_id": {
+              "default": 0,
+              "title": "Category Id",
+              "type": "integer"
+            },
+            "limit": {
+              "default": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          "type": "object",
+          "title": "search_newsArguments"
+        }
+      }
+    }
+  ]
+}

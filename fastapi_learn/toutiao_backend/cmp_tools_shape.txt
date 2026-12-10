@@ -1,0 +1,39 @@
+=== ① 本地 agent/tools.py 里的 TOOLS（模型看到的东西） ===
+{
+  "type": "function",
+  "function": {
+    "name": "list_categories",
+    "description": "列出全部新闻分类及其 id。当用户问有哪些分类、或需要按分类查新闻时调用。",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  }
+}
+
+=== ② MCP 拉的 list_categories，转成同样格式 ===
+{
+  "type": "function",
+  "function": {
+    "name": "list_categories",
+    "description": "列出全部新闻分类及其 id。\n\n        当用户问「有哪些分类」「一共几个频道」时调用。\n        返回示例：[{\"id\": 7, \"name\": \"科技\"}, ...]\n        ",
+    "parameters": {
+      "properties": {},
+      "type": "object",
+      "title": "list_categoriesArguments"
+    }
+  }
+}
+
+=== ③ 两者的「类型字段」是否一致 ===
+本地: type=function, function 里的键=['name', 'description', 'parameters']
+MCP : type=function, function 里的键=['name', 'description', 'parameters']
+
+=== ④ search_news 的 parameters 对比 ===
+本地有没有 search_news: ['list_categories']
+MCP 的 search_news 参数: {"properties": {"keyword": {"default": "", "title": "Keyword", "type": "string"}, "category_id": {"default": 0, "title": "Category Id", "type": "integer"}, "limit": {"default": 5, "title": "Limit", "type": "integer"}}, "type": "object", "title": "search_newsArguments"}
+
+==================================================
+=== ⑤ stdin 演示：把一段文字喂给一个 python 进程 ===
+子进程说的: 我收到了: '你好，这是从管道进来的'
+（这条文字没有出现在任何文件里，也没有出现在命令行参数里，只存在于 stdin 管道中）

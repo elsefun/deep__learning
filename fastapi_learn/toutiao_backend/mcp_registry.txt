@@ -1,0 +1,17 @@
+=== 服务端登记表：mcp._tool_manager._tools ===
+  键 'list_categories'
+      Tool 对象类型: Tool
+      它包着的函数: mcp_server.list_categories  签名=() -> list[dict]
+      工具名: list_categories
+  键 'search_news'
+      Tool 对象类型: Tool
+      它包着的函数: mcp_server.search_news  签名=(keyword: str = '', category_id: int = 0, limit: int = 5) -> list[dict]
+      工具名: search_news
+
+=== 对比：本地 agent/tools.py 的 TOOL_IMPL ===
+  键 'list_categories'  ->  agent.tools.list_categories  签名=(db: sqlalchemy.ext.asyncio.session.AsyncSession)
+
+=== 结论 ===
+两边都是 dict：键=工具名，值=函数。
+差别：本地是你手写 TOOL_IMPL，服务端由 @mcp.tool() 自动生成。
+所以「激活对应函数」在服务端就是：拿 name 查这个 dict，再 await fn(**arguments)。

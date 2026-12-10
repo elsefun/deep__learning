@@ -120,7 +120,9 @@ Ocean_chat/engines/Ocean_RAG_online.py
 Facedemo/
 mlp_cnn_rnn/
 yueqian_yolo/
-fastapi_learn/
+fastapi_learn/*
+!fastapi_learn/toutiao_backend/
+!fastapi_learn/toutiao_go/
 架构学习/
 实践课资料/
 RAG_agent/
@@ -140,3 +142,11 @@ Ocean_chat/docs/*.docx
 
 # --- 个人练习稿，不进公开仓库 ---
 Ocean_chat/自己写/
+
+# --- fastapi_learn 两个项目的产物/私货 ---
+fastapi_learn/toutiao_backend/xwzx-news/node_modules/
+fastapi_learn/toutiao_backend/xwzx-news/dist/
+fastapi_learn/toutiao_backend/_tk.txt
+fastapi_learn/toutiao_backend/**/__pycache__/
+fastapi_learn/toutiao_go/toutiao.exe
+fastapi_learn/toutiao_go/*.log

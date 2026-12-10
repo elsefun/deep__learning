@@ -1,0 +1,6 @@
+# 编译产物
+*.exe
+toutiao_go
+
+# 本地配置
+.env

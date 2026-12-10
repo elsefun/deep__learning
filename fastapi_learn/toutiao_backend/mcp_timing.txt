@@ -1,0 +1,21 @@
+第 1 次（冷启动，含 import 全部依赖）
+  起子进程            : 0.02s
+  initialize 握手     : 2.08s
+  list_tools 拉清单   : 0.00s
+  call_tool 调一次    : 1.37s
+  关会话+杀进程       : 0.23s
+  合计                : 3.70s
+
+第 2 次（系统缓存已热）
+  起子进程            : 0.01s
+  initialize 握手     : 2.10s
+  call_tool 调一次    : 0.00s
+  合计                : 2.36s
+
+第 3 次（系统缓存已热）
+  起子进程            : 0.00s
+  initialize 握手     : 2.12s
+  call_tool 调一次    : 0.00s
+  合计                : 2.38s
+
+对比：本地函数直接调 search_news : 0.024s
